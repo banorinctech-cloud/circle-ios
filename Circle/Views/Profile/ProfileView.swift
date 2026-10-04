@@ -76,6 +76,14 @@ struct ProfileView: View {
                     Text("Circle — your people, your events.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    HStack {
+                        Spacer()
+                        Text("Powered by Banorinc")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.top, 8)
                 }
             }
             .navigationTitle("Profile")
