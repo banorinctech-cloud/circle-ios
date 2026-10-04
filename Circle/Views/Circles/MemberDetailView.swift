@@ -1,0 +1,78 @@
+import SwiftData
+import SwiftUI
+
+/// Limited profile + shared history for a circle member.
+/// Attendees see limited profiles until the person joins their circle —
+/// v1 shows the essentials plus mutual events.
+struct MemberDetailView: View {
+    let member: CircleMember
+    let circle: CircleGroup
+
+    @Query private var allRSVPs: [RSVP]
+    @Query private var allAttendees: [Attendee]
+
+    /// Events this member RSVP'd going to or checked into.
+    private var sharedEvents: [(title: String, date: Date)] {
+        var seen = Set<UUID>()
+        var result: [(String, Date)] = []
+        for rsvp in allRSVPs where rsvp.guestName == member.name && rsvp.status == .going {
+            if let event = rsvp.event, seen.insert(event.id).inserted {
+                result.append((event.title, event.startsAt))
+            }
+        }
+        for attendee in allAttendees where attendee.guestName == member.name {
+            if let event = attendee.event, seen.insert(event.id).inserted {
+                result.append((event.title, event.startsAt))
+            }
+        }
+        return result.sorted { $0.1 > $1.1 }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 14) {
+                    AvatarView(name: member.name, colorHex: circle.colorHex, size: 56)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(member.name)
+                            .font(.title3.bold())
+                        if !member.handle.isEmpty {
+                            Text(member.handle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("Member of \(circle.name)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            Section("Shared history") {
+                if sharedEvents.isEmpty {
+                    Text("No shared events yet.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(sharedEvents, id: \.title) { item in
+                        HStack {
+                            Text(item.title)
+                            Spacer()
+                            Text(item.date, style: .date)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+
+            Section {
+                Text("Full profile unlocks when \(member.name) joins one of your circles.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle(member.name)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

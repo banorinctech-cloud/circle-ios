@@ -1,0 +1,121 @@
+import SwiftData
+import SwiftUI
+
+/// Create or edit a circle, including its member roster.
+struct CircleFormView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+
+    var circle: CircleGroup?
+
+    @State private var name: String
+    @State private var detail: String
+    @State private var colorHex: String
+    @State private var memberNames: [String]
+    @State private var newMemberName = ""
+
+    private let palette = ["#2B6BA3", "#7C3AED", "#DB2777", "#059669", "#EA580C", "#CA8A04"]
+
+    init(circle: CircleGroup? = nil) {
+        self.circle = circle
+        _name = State(initialValue: circle?.name ?? "")
+        _detail = State(initialValue: circle?.detail ?? "")
+        _colorHex = State(initialValue: circle?.colorHex ?? "#2B6BA3")
+        _memberNames = State(initialValue: circle?.members.map { $0.name } ?? [])
+    }
+
+    private var isValid: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        Form {
+            Section("Circle") {
+                TextField("Name (e.g. Family)", text: $name)
+                TextField("Description (optional)", text: $detail)
+            }
+
+            Section("Color") {
+                HStack(spacing: 14) {
+                    ForEach(palette, id: \.self) { hex in
+                        Circle()
+                            .fill(Color(hex: hex))
+                            .frame(width: 36, height: 36)
+                            .overlay {
+                                if hex == colorHex {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(.white)
+                                        .font(.headline)
+                                }
+                            }
+                            .onTapGesture { colorHex = hex }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            Section("Members") {
+                ForEach(memberNames, id: \.self) { memberName in
+                    Text(memberName)
+                }
+                .onDelete { memberNames.remove(atOffsets: $0) }
+
+                HStack {
+                    TextField("Add member name", text: $newMemberName)
+                    Button("Add") {
+                        let trimmed = newMemberName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty, !memberNames.contains(trimmed) else { return }
+                        memberNames.append(trimmed)
+                        newMemberName = ""
+                    }
+                    .disabled(newMemberName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .navigationTitle(circle == nil ? "New Circle" : "Edit Circle")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { save() }
+                    .disabled(!isValid)
+            }
+        }
+    }
+
+    private func save() {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let circle {
+            circle.name = trimmedName
+            circle.detail = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            circle.colorHex = colorHex
+            // Remove members no longer listed.
+            for member in circle.members where !memberNames.contains(member.name) {
+                modelContext.delete(member)
+            }
+            // Add new names.
+            let existing = Set(circle.members.map { $0.name })
+            for memberName in memberNames where !existing.contains(memberName) {
+                let member = CircleMember(name: memberName, circleGroup: circle)
+                modelContext.insert(member)
+                circle.members.append(member)
+            }
+        } else {
+            let newCircle = CircleGroup(
+                name: trimmedName,
+                detail: detail.trimmingCharacters(in: .whitespacesAndNewlines),
+                colorHex: colorHex
+            )
+            modelContext.insert(newCircle)
+            for memberName in memberNames {
+                let member = CircleMember(name: memberName, circleGroup: newCircle)
+                modelContext.insert(member)
+                newCircle.members.append(member)
+            }
+        }
+        try? modelContext.save()
+        dismiss()
+    }
+}
