@@ -9,6 +9,10 @@ struct CircleDetailView: View {
     @State private var showingDeleteConfirm = false
 
     @Query private var invites: [EventInvite]
+    @Query private var allRSVPs: [RSVP]
+    @State private var pendingRemoval: CircleMember?
+    @State private var pendingRemovalRSVPCount: Int = 0
+    @State private var showingRSVPRemovalConfirm: Bool = false
 
     init(circle: CircleGroup) {
         self.circle = circle
@@ -139,12 +143,63 @@ struct CircleDetailView: View {
                 dismiss()
             }
         }
+        .confirmationDialog(
+            "Guest has RSVP'd to your events",
+            isPresented: $showingRSVPRemovalConfirm,
+            titleVisibility: .visible
+        ) {
+            if let member = pendingRemoval {
+                Button("Remove from events too", role: .destructive) {
+                    confirmRemoveMember(member, removeFromEvents: true)
+                }
+                Button("Keep on guest lists") {
+                    confirmRemoveMember(member, removeFromEvents: false)
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingRemoval = nil
+            }
+        } message: {
+            if let member = pendingRemoval {
+                Text("\(member.name) has RSVP'd to \(pendingRemovalRSVPCount) upcoming event\(pendingRemovalRSVPCount == 1 ? "" : "s"). Do you want to take them off the list too?")
+            }
+        }
     }
 
     private func deleteMembers(at offsets: IndexSet) {
+        let now = Date()
         for index in offsets {
-            modelContext.delete(sortedMembers[index])
+            let member = sortedMembers[index]
+            // Don't let the user remove themselves via swipe.
+            guard !member.isMe else { continue }
+            let upcomingRSVPs = allRSVPs.filter {
+                $0.guestName == member.name
+                    && $0.status == .going
+                    && ($0.event?.startsAt ?? .distantPast) > now
+            }
+            if upcomingRSVPs.isEmpty {
+                modelContext.delete(member)
+            } else {
+                // Ask whether to also pull them from upcoming guest lists.
+                pendingRemoval = member
+                pendingRemovalRSVPCount = upcomingRSVPs.count
+                showingRSVPRemovalConfirm = true
+            }
         }
         try? modelContext.save()
+    }
+
+    /// Deletes the member, optionally also removing their RSVPs from upcoming events.
+    private func confirmRemoveMember(_ member: CircleMember, removeFromEvents: Bool) {
+        if removeFromEvents {
+            let now = Date()
+            for rsvp in allRSVPs where rsvp.guestName == member.name
+                && (rsvp.event?.startsAt ?? .distantPast) > now {
+                modelContext.delete(rsvp)
+            }
+        }
+        modelContext.delete(member)
+        try? modelContext.save()
+        pendingRemoval = nil
     }
 }
