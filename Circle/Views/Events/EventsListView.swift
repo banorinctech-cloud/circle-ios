@@ -32,15 +32,11 @@ struct EventsListView: View {
 }
 
 private struct UpcomingEventsView: View {
-    @Query(
-        filter: #Predicate<Event> { $0.endsAt >= Date.now },
-        sort: \Event.startsAt,
-        order: .forward
-    )
+    @Query(sort: \Event.startsAt, order: .forward)
     private var events: [Event]
 
     var body: some View {
-        EventRowList(events: events) {
+        EventRowList(events: events.filter { $0.endsAt >= Date.now }) {
             EmptyStateView(
                 systemImage: "calendar.badge.plus",
                 title: "No upcoming events",
@@ -51,15 +47,11 @@ private struct UpcomingEventsView: View {
 }
 
 private struct PastEventsView: View {
-    @Query(
-        filter: #Predicate<Event> { $0.endsAt < Date.now },
-        sort: \Event.startsAt,
-        order: .reverse
-    )
+    @Query(sort: \Event.startsAt, order: .reverse)
     private var events: [Event]
 
     var body: some View {
-        EventRowList(events: events) {
+        EventRowList(events: events.filter { $0.endsAt < Date.now }) {
             EmptyStateView(
                 systemImage: "calendar",
                 title: "No past events",

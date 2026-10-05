@@ -76,7 +76,7 @@ struct EventAlbumView: View {
     private func addPhotos(from items: [PhotosPickerItem]) {
         for item in items {
             Task {
-                guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+                guard let data = try? await item.loadTransferable(type: Data.self) else { return }
                 await MainActor.run {
                     let photo = EventPhoto(imageData: data, addedBy: displayName, event: event)
                     modelContext.insert(photo)
