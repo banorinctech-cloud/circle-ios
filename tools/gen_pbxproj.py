@@ -91,7 +91,8 @@ W('/* Begin PBXFileReference section */')
 W(f'\t\t{APP_REF} /* Circle.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Circle.app; sourceTree = BUILT_PRODUCTS_DIR; }};')
 for rel, grp in swift_files:
     name = os.path.basename(rel)
-    W(f'\t\t{fileref[rel]} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "{rel}"; sourceTree = "<group>"; }};')
+    # path is relative to the immediate parent group, so basename only
+    W(f'\t\t{fileref[rel]} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "{name}"; sourceTree = "<group>"; }};')
 W(f'\t\t{fileref[ASSETS]} /* Assets.xcassets */ = {{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; }};')
 W(f'\t\t{fileref[PREVIEW_ASSETS]} /* Preview Assets.xcassets */ = {{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; }};')
 W(f'\t\t{fileref[INFOPLIST]} /* Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; }};')
