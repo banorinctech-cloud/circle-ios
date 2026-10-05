@@ -266,7 +266,7 @@ final class SupabaseService: ObservableObject {
             mine.userId = me
             mine.isMe = true
         } else {
-            mine = CircleMember(name: myDisplayName, isMe: true, userId: me, circleGroup: circle)
+            mine = CircleMember(name: myDisplayName, userId: me, isMe: true, circleGroup: circle)
             ctx.insert(mine)
             circle.members.append(mine)
         }
