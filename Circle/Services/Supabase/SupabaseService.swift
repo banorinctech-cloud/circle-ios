@@ -173,6 +173,12 @@ final class SupabaseService: ObservableObject {
     private let client: SupabaseClient
     private let realtime: SupabaseRealtime
     private var container: ModelContainer?
+    /// Set once start() has finished (successfully or not).
+    private var started = false
+    /// Invite-link circle id that arrived before startup finished; drained at
+    /// the end of start(). Fixes the cold-start race where tapping a link with
+    /// a terminated app silently dropped the join.
+    private var pendingInviteID: UUID?
     private var chatSubscription: SupabaseRealtime.Subscription?
 
     @Published var syncEnabled = false
@@ -196,7 +202,11 @@ final class SupabaseService: ObservableObject {
     /// Signs in (anonymously on first launch), upserts the profile row,
     /// and opens the realtime socket.
     func start(displayName: String) async {
-        guard SupabaseConfig.isConfigured else { return }
+        guard SupabaseConfig.isConfigured else {
+            started = true
+            await drainPendingInvite()
+            return
+        }
         myDisplayName = displayName
         do {
             _ = try await auth.accessToken()
@@ -227,6 +237,16 @@ final class SupabaseService: ObservableObject {
             // Offline or backend hiccup: the app keeps working local-only.
             syncEnabled = false
         }
+        started = true
+        await drainPendingInvite()
+    }
+
+    /// Joins the circle from an invite link that arrived before startup
+    /// finished. Runs once, at the end of start().
+    private func drainPendingInvite() async {
+        guard started, let id = pendingInviteID else { return }
+        pendingInviteID = nil
+        await joinCircle(id: id)
     }
 
     // MARK: - chat
@@ -496,13 +516,21 @@ final class SupabaseService: ObservableObject {
               let idString = url.pathComponents.dropFirst().first,
               let id = UUID(uuidString: idString)
         else { return }
-        await joinCircle(id: id)
+        if started {
+            await joinCircle(id: id)
+        } else {
+            // App was cold-launched from the link: wait for start() to drain it.
+            pendingInviteID = id
+        }
     }
 
     /// Joins a circle via invite: fetches the circle and roster, stores them
     /// locally, and links my profile as a member.
     func joinCircle(id: UUID) async {
-        guard syncEnabled, let container else { return }
+        guard syncEnabled, let container else {
+            joinNotice = "Still connecting — reopen the invite link in a moment."
+            return
+        }
         let ctx = container.mainContext
         let cid = id
         do {
