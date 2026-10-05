@@ -6,8 +6,8 @@ import SwiftData
 final class CreateEventViewModel {
     var title = ""
     var details = ""
-    var startsAt: Date = Calendar.current.nextHour(from: Date())
-    var endsAt: Date = Calendar.current.nextHour(from: Date()).addingTimeInterval(3 * 3600)
+    var startsAt: Date = CreateEventViewModel.nextTopOfHour()
+    var endsAt: Date = CreateEventViewModel.nextTopOfHour().addingTimeInterval(3 * 3600)
     var locationName = ""
     var latitudeText = ""
     var longitudeText = ""
@@ -70,13 +70,11 @@ final class CreateEventViewModel {
             return nil
         }
     }
-}
-
-private extension Calendar {
-    /// Next top of the hour from the given date.
-    func nextHour(from date: Date) -> Date {
-        let components = dateComponents([.year, .month, .day, .hour], from: date)
-        guard let hour = date(from: components) else { return date }
-        return self.date(byAdding: .hour, value: 1, to: hour) ?? date
+    /// Next top of the hour from now.
+    private static func nextTopOfHour() -> Date {
+        let cal = Calendar.current
+        let components = cal.dateComponents([.year, .month, .day, .hour], from: Date())
+        guard let hour = cal.date(from: components) else { return Date() }
+        return cal.date(byAdding: .hour, value: 1, to: hour) ?? Date()
     }
 }
