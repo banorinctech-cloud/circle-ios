@@ -7,97 +7,98 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		54FE76E3DE4A42C09C16F210 /* CircleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB4269CB24AB447680236500 /* CircleApp.swift */; };
-		81C46A0834784D8781EE2EE1 /* Attendee.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1547EF3C9DA147128BE58A2F /* Attendee.swift */; };
-		11ACEF627976428C821A6082 /* ChatMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93E8D76B0D414183A0E40446 /* ChatMessage.swift */; };
-		7553800E33C0491899109A71 /* CircleGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F42471EB3ED4DC584CBB2B4 /* CircleGroup.swift */; };
-		8FE15BC26EFE4D138DA9D5EE /* CircleMember.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8D3BD51CD004CF5B03ECE50 /* CircleMember.swift */; };
-		274554EEC195418B8CFA5447 /* Enums.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A3E1496FC1944BC934A203F /* Enums.swift */; };
-		EE295AF1CE274819AB7A3DBA /* Event.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED7389BFD1594342A43F70B1 /* Event.swift */; };
-		9D7904827A0F415182A22C1C /* EventInvite.swift in Sources */ = {isa = PBXBuildFile; fileRef = A819188DDBCC4645A6A342EF /* EventInvite.swift */; };
-		4A00D9A00AFA410ABEADB7CB /* EventPhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C18C897317D42F7B2DAFEB1 /* EventPhoto.swift */; };
-		66C93602383C45608F5FCC1A /* Expense.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CCA61B5305C4CC3B1FC4417 /* Expense.swift */; };
-		042A1731A6174661962C4EC6 /* RSVP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76598A202A904D8D84026DE9 /* RSVP.swift */; };
-		F714BA93C2AC4A7DA523E0D8 /* CostSplitCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 358E3AF55E10447DA8464EBC /* CostSplitCalculator.swift */; };
-		2DD3FE67277A46B1BD914D11 /* LocationCheckInService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA8C233845C4F3ABDCA7F05 /* LocationCheckInService.swift */; };
-		7D4C5F1A2846442F9A99083A /* PreviewHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9ED64EFFCF84C1BBF5EDE8F /* PreviewHelper.swift */; };
-		769D5344BB2045099FC1579B /* QRCodeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FE57B4EA62745DB969931B8 /* QRCodeService.swift */; };
-		D2377F0E471D47FA9661CBB8 /* RecapService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA739E93A6BB4EEFB6B94767 /* RecapService.swift */; };
-		F7308275BC2A479CA5681E8E /* SeedData.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1979DD3DAEA412A9733641F /* SeedData.swift */; };
-		38F9C94CD1184CB9A7C0AFE8 /* CreateEventViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65E7ADF9F7D94DE199689A55 /* CreateEventViewModel.swift */; };
-		944FCDD717524D8A804F5C1C /* EventDetailViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CC0BAB69C664D6BAD42992B /* EventDetailViewModel.swift */; };
-		9216F2355DD1477D87FA274F /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B31A8F0942B48149C548868 /* MainTabView.swift */; };
-		751CFD1B9F6B4BCB82F75CC1 /* ChatListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB109C1F67E64CEF9B0DB77D /* ChatListView.swift */; };
-		E94323450444464C891E2AEA /* CircleDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02BE2AF75B3644A097DFD47F /* CircleDetailView.swift */; };
-		AB0ECEC8F03346ADB45EA397 /* CircleFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D89C7D662A5246CF8F2D5E29 /* CircleFormView.swift */; };
-		29EC2C8D6EC24EBCA78A6A57 /* CirclesListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4C8A8AAD883473082F436C5 /* CirclesListView.swift */; };
-		1CECBC8FB21A496DAEC32C17 /* MemberDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384ABDD7C70748C39F16D019 /* MemberDetailView.swift */; };
-		42E470F28D794FA69AFBEE63 /* AdmissionQRView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 875C83696CF743628940F4B2 /* AdmissionQRView.swift */; };
-		03E9A1C6911F42098B68029E /* AttendanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36D8577513CA4F2B9C04EC0A /* AttendanceView.swift */; };
-		6B7C94D06AAC44BF84556156 /* CostSplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A576E947DFE451AB7009BB1 /* CostSplitView.swift */; };
-		332FBE643B784C29B14A08B0 /* CreateEventView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8103760D016440A9986E3B5 /* CreateEventView.swift */; };
-		964539E720BA4BC2855DB29A /* EventAlbumView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93744440BE7B4B42A9E65810 /* EventAlbumView.swift */; };
-		BBDB6AAE1F0E4BE9AF544DCC /* EventChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBF8860441EA4548A85CC170 /* EventChatView.swift */; };
-		15C4FD1BCB654CE78FEDDF40 /* EventDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 085B0ADE99B74B1B8456EAF5 /* EventDetailView.swift */; };
-		2B60AE8FF84449BD871E1922 /* EventsListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDA286F175F34D23BE979F0B /* EventsListView.swift */; };
-		652EFCF329374500A95FC1F1 /* RSVPControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F7ABE42E8604794883E04E9 /* RSVPControl.swift */; };
-		B163C917A65C48439BCB55E9 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB74536AF20745E2BB55943C /* ProfileView.swift */; };
-		D1994AF400724568B01A24B7 /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09B872414244BABB56A9BAE /* QRScannerView.swift */; };
-		4EFD18D530154E12B0353E07 /* AvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5309B8C9163648F7B3BB9B58 /* AvatarView.swift */; };
-		8860415A1125492083D9D738 /* Color+Hex.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF44C0FA93CF48D0A4E6B614 /* Color+Hex.swift */; };
-		D04DB3805C0B487386F34263 /* EmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F86AB43B90149D29A9258A8 /* EmptyStateView.swift */; };
-		6E1710CE56AF458BA109E68B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5CDA0CA622E841EDA97C6DBE /* Assets.xcassets */; };
-		E7817A65781145E59AF06BEA /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DB906990FC7B47EC85F98641 /* Preview Assets.xcassets */; };
+		D773D28FCFC739C90D4D4982 /* CircleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEB71DCBA7AED5C07539071B /* CircleApp.swift */; };
+		3DF6C356DC36DF0358C0F541 /* Attendee.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A36986FA18C6901B010E51 /* Attendee.swift */; };
+		FFA19D4B652C5ED3C93DA2EF /* ChatMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50B77C67ADCADFAFABF6E0FF /* ChatMessage.swift */; };
+		E4F84E684BEC0C191C1017F2 /* CircleGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F713FCB10FD0A1CD28D038A2 /* CircleGroup.swift */; };
+		C85A195FDD955E0EB4180247 /* CircleMember.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4BFF166F03692F47890F00D /* CircleMember.swift */; };
+		7403B51FDF544A5C34D7B381 /* Enums.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA89E2A52B4129C51D1BFB1F /* Enums.swift */; };
+		1B75813012DCE77A9E62367D /* Event.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27A690DA72AD45379C1BBBEC /* Event.swift */; };
+		E91D75975BC4D7D10E6713D9 /* EventInvite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 205694FDFE0BFFDC61147A47 /* EventInvite.swift */; };
+		D02AF8B36405DEBF2E0D493D /* EventPhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70EBC71433AD99100452B9FD /* EventPhoto.swift */; };
+		8366C22D2AF3457C7E6339C2 /* Expense.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C7DA8390ACA2C48A5F78438 /* Expense.swift */; };
+		35BC49D157713F67A94FF86C /* RSVP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 837364F4C98B754D7E1C2008 /* RSVP.swift */; };
+		E2A2F5886C0518F8708A7CC3 /* CostSplitCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0004DC8ED870FFA349E1621 /* CostSplitCalculator.swift */; };
+		41943E7166542835859732F4 /* LocationCheckInService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 503C1E89680C3BC52FB4EE48 /* LocationCheckInService.swift */; };
+		3D6B62DE5BCB6141AE1C681B /* PreviewHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA008BD6B728821A6DDA82D9 /* PreviewHelper.swift */; };
+		DACD9FFC626060F81DE130BB /* QRCodeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F2D6F32DD7D7531BAE36C11 /* QRCodeService.swift */; };
+		FCF75C8732BFF612CAA99667 /* RecapService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A78EBC4BF448A55577029F54 /* RecapService.swift */; };
+		2FC3E62F9F693E31B77E2852 /* SeedData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFEED3186BBFA2D6A36E114B /* SeedData.swift */; };
+		E04513FF3A887A384165F5B1 /* CreateEventViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD2B908154D72553D987A382 /* CreateEventViewModel.swift */; };
+		A0A483FB7101C561CE059898 /* EventDetailViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C28C92EDFFEE2E96BC2989DD /* EventDetailViewModel.swift */; };
+		06154D7C18C267BB333950FF /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9969E771006E4D2AC9E37715 /* MainTabView.swift */; };
+		3AE72125BBF2FF6BEC277A2C /* ChatListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29D8CD404A6533FE3D23FC7 /* ChatListView.swift */; };
+		432DC1CD40EEBF7956C87DAA /* CircleDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A880F8BF7A6D39AF61DCEE20 /* CircleDetailView.swift */; };
+		112FD75DB46707CAAFA57B0D /* CircleFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5A7E528F91B4155BF4E0E16 /* CircleFormView.swift */; };
+		EF71E30309C06F4BCD50E900 /* CirclesListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35DFAB567EAF9AA01333D44F /* CirclesListView.swift */; };
+		AF10920C4F4B1EA11AC95ED7 /* MemberDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69F1155DC81F472307CAD91E /* MemberDetailView.swift */; };
+		72E89BDE61812C660DCDF35C /* AdmissionQRView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575FC891B340F7B455C26A55 /* AdmissionQRView.swift */; };
+		D2EB6511EAC29589B9AF52F8 /* AttendanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C6C5B07B1EA5BE74C787F5E /* AttendanceView.swift */; };
+		5F67673942358F1868FFF4FF /* CostSplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12F527B6561F2B3E15E7C362 /* CostSplitView.swift */; };
+		6E63B0DE3E8693B33597B858 /* CreateEventView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F02080AF678BFED6D6489E9 /* CreateEventView.swift */; };
+		6F194B59AE8FDEE7F35F41C9 /* EventAlbumView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0360CB5964806BB97AFB36F /* EventAlbumView.swift */; };
+		C33B6BEDBDB14EBAC2CE9256 /* EventChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64A41572C2D5BA2F28CC4F57 /* EventChatView.swift */; };
+		292FFE9CD72BA0EB366D67EF /* EventDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4509392F4BCDB11760D2D14A /* EventDetailView.swift */; };
+		894DF2F7B89DC27EBB3EB526 /* EventsListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9123D47305C49E598DB24344 /* EventsListView.swift */; };
+		05631644EE1297480C36FAB0 /* RSVPControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 852A5854365ADC27BA6547E2 /* RSVPControl.swift */; };
+		721E2B6AD1B6E72584056EA0 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E451AACC780B0E2F73FFC22 /* ProfileView.swift */; };
+		1A4F4E823E7E8EC027516FDA /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BF5AF0946662E7019A6BB9F /* QRScannerView.swift */; };
+		15985A23DD58CE466FE469D2 /* AvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0ACFC12B537D9E1F8250B38 /* AvatarView.swift */; };
+		055F92AB7A662F80AE1E40CE /* Color+Hex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ED6F05439C1CF325495B74E /* Color+Hex.swift */; };
+		F9863889041C51B9474E3240 /* EmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A537D97E89ED7C5B8993FF19 /* EmptyStateView.swift */; };
+		B580903BF733D34F035FBD1F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 49FBFBD7B7348C4C910F8576 /* Assets.xcassets */; };
+		B127121F137C68F5DED62E4B /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CB3581375B1E4321FC17438D /* Preview Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		59C819A544A54DEF8E21B665 /* Circle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Circle.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		CB4269CB24AB447680236500 /* CircleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleApp.swift"; sourceTree = "<group>"; };
-		1547EF3C9DA147128BE58A2F /* Attendee.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Attendee.swift"; sourceTree = "<group>"; };
-		93E8D76B0D414183A0E40446 /* ChatMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatMessage.swift"; sourceTree = "<group>"; };
-		0F42471EB3ED4DC584CBB2B4 /* CircleGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleGroup.swift"; sourceTree = "<group>"; };
-		F8D3BD51CD004CF5B03ECE50 /* CircleMember.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleMember.swift"; sourceTree = "<group>"; };
-		5A3E1496FC1944BC934A203F /* Enums.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Enums.swift"; sourceTree = "<group>"; };
-		ED7389BFD1594342A43F70B1 /* Event.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Event.swift"; sourceTree = "<group>"; };
-		A819188DDBCC4645A6A342EF /* EventInvite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventInvite.swift"; sourceTree = "<group>"; };
-		4C18C897317D42F7B2DAFEB1 /* EventPhoto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventPhoto.swift"; sourceTree = "<group>"; };
-		8CCA61B5305C4CC3B1FC4417 /* Expense.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Expense.swift"; sourceTree = "<group>"; };
-		76598A202A904D8D84026DE9 /* RSVP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RSVP.swift"; sourceTree = "<group>"; };
-		358E3AF55E10447DA8464EBC /* CostSplitCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CostSplitCalculator.swift"; sourceTree = "<group>"; };
-		BBA8C233845C4F3ABDCA7F05 /* LocationCheckInService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LocationCheckInService.swift"; sourceTree = "<group>"; };
-		D9ED64EFFCF84C1BBF5EDE8F /* PreviewHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PreviewHelper.swift"; sourceTree = "<group>"; };
-		6FE57B4EA62745DB969931B8 /* QRCodeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QRCodeService.swift"; sourceTree = "<group>"; };
-		BA739E93A6BB4EEFB6B94767 /* RecapService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecapService.swift"; sourceTree = "<group>"; };
-		A1979DD3DAEA412A9733641F /* SeedData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SeedData.swift"; sourceTree = "<group>"; };
-		65E7ADF9F7D94DE199689A55 /* CreateEventViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CreateEventViewModel.swift"; sourceTree = "<group>"; };
-		5CC0BAB69C664D6BAD42992B /* EventDetailViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventDetailViewModel.swift"; sourceTree = "<group>"; };
-		2B31A8F0942B48149C548868 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainTabView.swift"; sourceTree = "<group>"; };
-		BB109C1F67E64CEF9B0DB77D /* ChatListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatListView.swift"; sourceTree = "<group>"; };
-		02BE2AF75B3644A097DFD47F /* CircleDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleDetailView.swift"; sourceTree = "<group>"; };
-		D89C7D662A5246CF8F2D5E29 /* CircleFormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleFormView.swift"; sourceTree = "<group>"; };
-		B4C8A8AAD883473082F436C5 /* CirclesListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CirclesListView.swift"; sourceTree = "<group>"; };
-		384ABDD7C70748C39F16D019 /* MemberDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MemberDetailView.swift"; sourceTree = "<group>"; };
-		875C83696CF743628940F4B2 /* AdmissionQRView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AdmissionQRView.swift"; sourceTree = "<group>"; };
-		36D8577513CA4F2B9C04EC0A /* AttendanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AttendanceView.swift"; sourceTree = "<group>"; };
-		0A576E947DFE451AB7009BB1 /* CostSplitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CostSplitView.swift"; sourceTree = "<group>"; };
-		E8103760D016440A9986E3B5 /* CreateEventView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CreateEventView.swift"; sourceTree = "<group>"; };
-		93744440BE7B4B42A9E65810 /* EventAlbumView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventAlbumView.swift"; sourceTree = "<group>"; };
-		BBF8860441EA4548A85CC170 /* EventChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventChatView.swift"; sourceTree = "<group>"; };
-		085B0ADE99B74B1B8456EAF5 /* EventDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventDetailView.swift"; sourceTree = "<group>"; };
-		FDA286F175F34D23BE979F0B /* EventsListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventsListView.swift"; sourceTree = "<group>"; };
-		1F7ABE42E8604794883E04E9 /* RSVPControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RSVPControl.swift"; sourceTree = "<group>"; };
-		EB74536AF20745E2BB55943C /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProfileView.swift"; sourceTree = "<group>"; };
-		A09B872414244BABB56A9BAE /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QRScannerView.swift"; sourceTree = "<group>"; };
-		5309B8C9163648F7B3BB9B58 /* AvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AvatarView.swift"; sourceTree = "<group>"; };
-		FF44C0FA93CF48D0A4E6B614 /* Color+Hex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Hex.swift"; sourceTree = "<group>"; };
-		6F86AB43B90149D29A9258A8 /* EmptyStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EmptyStateView.swift"; sourceTree = "<group>"; };
-		5CDA0CA622E841EDA97C6DBE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		DB906990FC7B47EC85F98641 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
-		3DC9B703BBA54B6D8971E713 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		212294C9400268795E8DD23D /* Circle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Circle.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FEB71DCBA7AED5C07539071B /* CircleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleApp.swift"; sourceTree = "<group>"; };
+		C1A36986FA18C6901B010E51 /* Attendee.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Attendee.swift"; sourceTree = "<group>"; };
+		50B77C67ADCADFAFABF6E0FF /* ChatMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatMessage.swift"; sourceTree = "<group>"; };
+		F713FCB10FD0A1CD28D038A2 /* CircleGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleGroup.swift"; sourceTree = "<group>"; };
+		F4BFF166F03692F47890F00D /* CircleMember.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleMember.swift"; sourceTree = "<group>"; };
+		DA89E2A52B4129C51D1BFB1F /* Enums.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Enums.swift"; sourceTree = "<group>"; };
+		27A690DA72AD45379C1BBBEC /* Event.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Event.swift"; sourceTree = "<group>"; };
+		205694FDFE0BFFDC61147A47 /* EventInvite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventInvite.swift"; sourceTree = "<group>"; };
+		70EBC71433AD99100452B9FD /* EventPhoto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventPhoto.swift"; sourceTree = "<group>"; };
+		7C7DA8390ACA2C48A5F78438 /* Expense.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Expense.swift"; sourceTree = "<group>"; };
+		837364F4C98B754D7E1C2008 /* RSVP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RSVP.swift"; sourceTree = "<group>"; };
+		B0004DC8ED870FFA349E1621 /* CostSplitCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CostSplitCalculator.swift"; sourceTree = "<group>"; };
+		503C1E89680C3BC52FB4EE48 /* LocationCheckInService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LocationCheckInService.swift"; sourceTree = "<group>"; };
+		AA008BD6B728821A6DDA82D9 /* PreviewHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PreviewHelper.swift"; sourceTree = "<group>"; };
+		4F2D6F32DD7D7531BAE36C11 /* QRCodeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QRCodeService.swift"; sourceTree = "<group>"; };
+		A78EBC4BF448A55577029F54 /* RecapService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecapService.swift"; sourceTree = "<group>"; };
+		DFEED3186BBFA2D6A36E114B /* SeedData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SeedData.swift"; sourceTree = "<group>"; };
+		CD2B908154D72553D987A382 /* CreateEventViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CreateEventViewModel.swift"; sourceTree = "<group>"; };
+		C28C92EDFFEE2E96BC2989DD /* EventDetailViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventDetailViewModel.swift"; sourceTree = "<group>"; };
+		9969E771006E4D2AC9E37715 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainTabView.swift"; sourceTree = "<group>"; };
+		B29D8CD404A6533FE3D23FC7 /* ChatListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatListView.swift"; sourceTree = "<group>"; };
+		A880F8BF7A6D39AF61DCEE20 /* CircleDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleDetailView.swift"; sourceTree = "<group>"; };
+		A5A7E528F91B4155BF4E0E16 /* CircleFormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleFormView.swift"; sourceTree = "<group>"; };
+		35DFAB567EAF9AA01333D44F /* CirclesListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CirclesListView.swift"; sourceTree = "<group>"; };
+		69F1155DC81F472307CAD91E /* MemberDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MemberDetailView.swift"; sourceTree = "<group>"; };
+		575FC891B340F7B455C26A55 /* AdmissionQRView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AdmissionQRView.swift"; sourceTree = "<group>"; };
+		4C6C5B07B1EA5BE74C787F5E /* AttendanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AttendanceView.swift"; sourceTree = "<group>"; };
+		12F527B6561F2B3E15E7C362 /* CostSplitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CostSplitView.swift"; sourceTree = "<group>"; };
+		3F02080AF678BFED6D6489E9 /* CreateEventView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CreateEventView.swift"; sourceTree = "<group>"; };
+		D0360CB5964806BB97AFB36F /* EventAlbumView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventAlbumView.swift"; sourceTree = "<group>"; };
+		64A41572C2D5BA2F28CC4F57 /* EventChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventChatView.swift"; sourceTree = "<group>"; };
+		4509392F4BCDB11760D2D14A /* EventDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventDetailView.swift"; sourceTree = "<group>"; };
+		9123D47305C49E598DB24344 /* EventsListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventsListView.swift"; sourceTree = "<group>"; };
+		852A5854365ADC27BA6547E2 /* RSVPControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RSVPControl.swift"; sourceTree = "<group>"; };
+		5E451AACC780B0E2F73FFC22 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProfileView.swift"; sourceTree = "<group>"; };
+		0BF5AF0946662E7019A6BB9F /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QRScannerView.swift"; sourceTree = "<group>"; };
+		E0ACFC12B537D9E1F8250B38 /* AvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AvatarView.swift"; sourceTree = "<group>"; };
+		3ED6F05439C1CF325495B74E /* Color+Hex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Hex.swift"; sourceTree = "<group>"; };
+		A537D97E89ED7C5B8993FF19 /* EmptyStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EmptyStateView.swift"; sourceTree = "<group>"; };
+		49FBFBD7B7348C4C910F8576 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CB3581375B1E4321FC17438D /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
+		04AEEDC411F7E35CF3342449 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C7FB35127AB6AE4A276808A6 /* Circle.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Circle.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		69C99046196E4B95A9CB0611 /* Frameworks */ = {
+		E95EBABA09897D956E0280D1 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -107,156 +108,157 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		7058EB20691E4565ACAF0C91 = {
+		2C8091882C7B46F3DB0BA8B0 = {
 			isa = PBXGroup;
 			children = (
-				74A0479F941F442AB3A4DE54 /* Circle */,
-				E7DDC95D6F26450CACDC83D1 /* Products */,
+				7C171EA046479C71525CAF40 /* Circle */,
+				5CD02C48DDD5E85E340F8EF0 /* Products */,
 			);
 			name = Circle;
 			sourceTree = "<group>";
 		};
-		E7DDC95D6F26450CACDC83D1 = {
+		5CD02C48DDD5E85E340F8EF0 = {
 			isa = PBXGroup;
 			children = (
-				59C819A544A54DEF8E21B665 /* Circle.app */,
+				212294C9400268795E8DD23D /* Circle.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
-		74A0479F941F442AB3A4DE54 = {
+		7C171EA046479C71525CAF40 = {
 			isa = PBXGroup;
 			children = (
-				CB4269CB24AB447680236500 /* CircleApp.swift */,
-				5CDA0CA622E841EDA97C6DBE /* Assets.xcassets */,
-				23BEDC9C3FC3424BA112B7DD /* Preview Content */,
-				BDF42C1B08F64CEB8F454A1C /* Models */,
-				0D855066AE1B4FD0B2B87960 /* Services */,
-				3B6D4BBC118F4734A39E6DC1 /* ViewModels */,
-				C503C41274EC4A6C8806AA0F /* Views */,
-				3DC9B703BBA54B6D8971E713 /* Info.plist */,
+				FEB71DCBA7AED5C07539071B /* CircleApp.swift */,
+				49FBFBD7B7348C4C910F8576 /* Assets.xcassets */,
+				B679B30B90C53EF7EDFFE091 /* Preview Content */,
+				58CDA32FF7CC05D91EC9C222 /* Models */,
+				92BD5C67E00ACF0F2D1A88D2 /* Services */,
+				BB59965714A2AA7E4BA5A819 /* ViewModels */,
+				5482F573C3066835C5B0FC09 /* Views */,
+				04AEEDC411F7E35CF3342449 /* Info.plist */,
+				C7FB35127AB6AE4A276808A6 /* Circle.entitlements */,
 			);
 			path = Circle;
 			sourceTree = "<group>";
 		};
-		23BEDC9C3FC3424BA112B7DD = {
+		B679B30B90C53EF7EDFFE091 = {
 			isa = PBXGroup;
 			children = (
-				DB906990FC7B47EC85F98641 /* Preview Assets.xcassets */,
+				CB3581375B1E4321FC17438D /* Preview Assets.xcassets */,
 			);
 			path = "Preview Content";
 			sourceTree = "<group>";
 		};
-		BDF42C1B08F64CEB8F454A1C = {
+		58CDA32FF7CC05D91EC9C222 = {
 			isa = PBXGroup;
 			children = (
-				1547EF3C9DA147128BE58A2F /* Attendee.swift */,
-				93E8D76B0D414183A0E40446 /* ChatMessage.swift */,
-				0F42471EB3ED4DC584CBB2B4 /* CircleGroup.swift */,
-				F8D3BD51CD004CF5B03ECE50 /* CircleMember.swift */,
-				5A3E1496FC1944BC934A203F /* Enums.swift */,
-				ED7389BFD1594342A43F70B1 /* Event.swift */,
-				A819188DDBCC4645A6A342EF /* EventInvite.swift */,
-				4C18C897317D42F7B2DAFEB1 /* EventPhoto.swift */,
-				8CCA61B5305C4CC3B1FC4417 /* Expense.swift */,
-				76598A202A904D8D84026DE9 /* RSVP.swift */,
+				C1A36986FA18C6901B010E51 /* Attendee.swift */,
+				50B77C67ADCADFAFABF6E0FF /* ChatMessage.swift */,
+				F713FCB10FD0A1CD28D038A2 /* CircleGroup.swift */,
+				F4BFF166F03692F47890F00D /* CircleMember.swift */,
+				DA89E2A52B4129C51D1BFB1F /* Enums.swift */,
+				27A690DA72AD45379C1BBBEC /* Event.swift */,
+				205694FDFE0BFFDC61147A47 /* EventInvite.swift */,
+				70EBC71433AD99100452B9FD /* EventPhoto.swift */,
+				7C7DA8390ACA2C48A5F78438 /* Expense.swift */,
+				837364F4C98B754D7E1C2008 /* RSVP.swift */,
 			);
 			path = "Models";
 			sourceTree = "<group>";
 		};
-		0D855066AE1B4FD0B2B87960 = {
+		92BD5C67E00ACF0F2D1A88D2 = {
 			isa = PBXGroup;
 			children = (
-				358E3AF55E10447DA8464EBC /* CostSplitCalculator.swift */,
-				BBA8C233845C4F3ABDCA7F05 /* LocationCheckInService.swift */,
-				D9ED64EFFCF84C1BBF5EDE8F /* PreviewHelper.swift */,
-				6FE57B4EA62745DB969931B8 /* QRCodeService.swift */,
-				BA739E93A6BB4EEFB6B94767 /* RecapService.swift */,
-				A1979DD3DAEA412A9733641F /* SeedData.swift */,
+				B0004DC8ED870FFA349E1621 /* CostSplitCalculator.swift */,
+				503C1E89680C3BC52FB4EE48 /* LocationCheckInService.swift */,
+				AA008BD6B728821A6DDA82D9 /* PreviewHelper.swift */,
+				4F2D6F32DD7D7531BAE36C11 /* QRCodeService.swift */,
+				A78EBC4BF448A55577029F54 /* RecapService.swift */,
+				DFEED3186BBFA2D6A36E114B /* SeedData.swift */,
 			);
 			path = "Services";
 			sourceTree = "<group>";
 		};
-		3B6D4BBC118F4734A39E6DC1 = {
+		BB59965714A2AA7E4BA5A819 = {
 			isa = PBXGroup;
 			children = (
-				65E7ADF9F7D94DE199689A55 /* CreateEventViewModel.swift */,
-				5CC0BAB69C664D6BAD42992B /* EventDetailViewModel.swift */,
+				CD2B908154D72553D987A382 /* CreateEventViewModel.swift */,
+				C28C92EDFFEE2E96BC2989DD /* EventDetailViewModel.swift */,
 			);
 			path = "ViewModels";
 			sourceTree = "<group>";
 		};
-		C503C41274EC4A6C8806AA0F = {
+		5482F573C3066835C5B0FC09 = {
 			isa = PBXGroup;
 			children = (
-				2B31A8F0942B48149C548868 /* MainTabView.swift */,
-				6BB6115647614CB29BB8F472 /* Chat */,
-				66BA9FAF68D24833BB20CF86 /* Circles */,
-				3F08B175DAF24088AFD5165B /* Events */,
-				7E28115031F14CF38DDF310D /* Profile */,
-				16A0FF9A8A184C8599D34D55 /* QR */,
-				E6C0C64D794D4FD1B369B5F0 /* Shared */,
+				9969E771006E4D2AC9E37715 /* MainTabView.swift */,
+				806FC2127DE04C17DD5295F4 /* Chat */,
+				887409B907AA850AB82D617F /* Circles */,
+				B9A5F91D3F1468DFED7ADDF0 /* Events */,
+				6DBD1D563000D77300FB450F /* Profile */,
+				22462C484718D2B0D1FCD258 /* QR */,
+				A022F83A42A96DD968CC8519 /* Shared */,
 			);
 			path = "Views";
 			sourceTree = "<group>";
 		};
-		6BB6115647614CB29BB8F472 = {
+		806FC2127DE04C17DD5295F4 = {
 			isa = PBXGroup;
 			children = (
-				BB109C1F67E64CEF9B0DB77D /* ChatListView.swift */,
+				B29D8CD404A6533FE3D23FC7 /* ChatListView.swift */,
 			);
 			path = "Chat";
 			sourceTree = "<group>";
 		};
-		66BA9FAF68D24833BB20CF86 = {
+		887409B907AA850AB82D617F = {
 			isa = PBXGroup;
 			children = (
-				02BE2AF75B3644A097DFD47F /* CircleDetailView.swift */,
-				D89C7D662A5246CF8F2D5E29 /* CircleFormView.swift */,
-				B4C8A8AAD883473082F436C5 /* CirclesListView.swift */,
-				384ABDD7C70748C39F16D019 /* MemberDetailView.swift */,
+				A880F8BF7A6D39AF61DCEE20 /* CircleDetailView.swift */,
+				A5A7E528F91B4155BF4E0E16 /* CircleFormView.swift */,
+				35DFAB567EAF9AA01333D44F /* CirclesListView.swift */,
+				69F1155DC81F472307CAD91E /* MemberDetailView.swift */,
 			);
 			path = "Circles";
 			sourceTree = "<group>";
 		};
-		3F08B175DAF24088AFD5165B = {
+		B9A5F91D3F1468DFED7ADDF0 = {
 			isa = PBXGroup;
 			children = (
-				875C83696CF743628940F4B2 /* AdmissionQRView.swift */,
-				36D8577513CA4F2B9C04EC0A /* AttendanceView.swift */,
-				0A576E947DFE451AB7009BB1 /* CostSplitView.swift */,
-				E8103760D016440A9986E3B5 /* CreateEventView.swift */,
-				93744440BE7B4B42A9E65810 /* EventAlbumView.swift */,
-				BBF8860441EA4548A85CC170 /* EventChatView.swift */,
-				085B0ADE99B74B1B8456EAF5 /* EventDetailView.swift */,
-				FDA286F175F34D23BE979F0B /* EventsListView.swift */,
-				1F7ABE42E8604794883E04E9 /* RSVPControl.swift */,
+				575FC891B340F7B455C26A55 /* AdmissionQRView.swift */,
+				4C6C5B07B1EA5BE74C787F5E /* AttendanceView.swift */,
+				12F527B6561F2B3E15E7C362 /* CostSplitView.swift */,
+				3F02080AF678BFED6D6489E9 /* CreateEventView.swift */,
+				D0360CB5964806BB97AFB36F /* EventAlbumView.swift */,
+				64A41572C2D5BA2F28CC4F57 /* EventChatView.swift */,
+				4509392F4BCDB11760D2D14A /* EventDetailView.swift */,
+				9123D47305C49E598DB24344 /* EventsListView.swift */,
+				852A5854365ADC27BA6547E2 /* RSVPControl.swift */,
 			);
 			path = "Events";
 			sourceTree = "<group>";
 		};
-		7E28115031F14CF38DDF310D = {
+		6DBD1D563000D77300FB450F = {
 			isa = PBXGroup;
 			children = (
-				EB74536AF20745E2BB55943C /* ProfileView.swift */,
+				5E451AACC780B0E2F73FFC22 /* ProfileView.swift */,
 			);
 			path = "Profile";
 			sourceTree = "<group>";
 		};
-		16A0FF9A8A184C8599D34D55 = {
+		22462C484718D2B0D1FCD258 = {
 			isa = PBXGroup;
 			children = (
-				A09B872414244BABB56A9BAE /* QRScannerView.swift */,
+				0BF5AF0946662E7019A6BB9F /* QRScannerView.swift */,
 			);
 			path = "QR";
 			sourceTree = "<group>";
 		};
-		E6C0C64D794D4FD1B369B5F0 = {
+		A022F83A42A96DD968CC8519 = {
 			isa = PBXGroup;
 			children = (
-				5309B8C9163648F7B3BB9B58 /* AvatarView.swift */,
-				FF44C0FA93CF48D0A4E6B614 /* Color+Hex.swift */,
-				6F86AB43B90149D29A9258A8 /* EmptyStateView.swift */,
+				E0ACFC12B537D9E1F8250B38 /* AvatarView.swift */,
+				3ED6F05439C1CF325495B74E /* Color+Hex.swift */,
+				A537D97E89ED7C5B8993FF19 /* EmptyStateView.swift */,
 			);
 			path = "Shared";
 			sourceTree = "<group>";
@@ -264,13 +266,13 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		2BED3300CA654661833DE9CF /* Circle */ = {
+		937A45F6BC11A956AA7CDBBB /* Circle */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = C27D8414D2C0467F82AF59AB /* Build configuration list for PBXNativeTarget "Circle" */;
+			buildConfigurationList = DC6FCAB2F49380C2E573AFBF /* Build configuration list for PBXNativeTarget "Circle" */;
 			buildPhases = (
-				5375B3BC15684ABAB0AEEA71 /* Sources */,
-				69C99046196E4B95A9CB0611 /* Frameworks */,
-				76E9D29E61924D60AD688C59 /* Resources */,
+				C647510FF64566AD1BAD32A8 /* Sources */,
+				E95EBABA09897D956E0280D1 /* Frameworks */,
+				68390591898B872EDA43170B /* Resources */,
 			);
 			buildRules = (
 			);
@@ -280,25 +282,30 @@
 			packageProductDependencies = (
 			);
 			productName = Circle;
-			productReference = 59C819A544A54DEF8E21B665 /* Circle.app */;
+			productReference = 212294C9400268795E8DD23D /* Circle.app */;
 			productType = "com.apple.product-type.application";
-		};
+			SystemCapabilities = {
+				com.apple.iCloud = {
+					enabled = 1;
+				};
+			};
+	};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		BFD00432E9394EDDA68FEF43 /* Project object */ = {
+		9813F99FC740148B87038835 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 1600;
 				LastUpgradeCheck = 1640;
 				TargetAttributes = {
-					2BED3300CA654661833DE9CF = {
+					937A45F6BC11A956AA7CDBBB = {
 						CreatedOnToolsVersion = 16.4;
 					};
 				};
 			};
-			buildConfigurationList = 1A12AF8DECD4431B81654F8C /* Build configuration list for PBXProject "Circle" */;
+			buildConfigurationList = 8FFF6D5BE3A41B8EE544363C /* Build configuration list for PBXProject "Circle" */;
 			compatibilityVersion = "Xcode 16.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -306,81 +313,81 @@
 				en,
 				Base,
 			);
-			mainGroup = 7058EB20691E4565ACAF0C91;
+			mainGroup = 2C8091882C7B46F3DB0BA8B0;
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
-			productRefGroup = E7DDC95D6F26450CACDC83D1 /* Products */;
+			productRefGroup = 5CD02C48DDD5E85E340F8EF0 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				2BED3300CA654661833DE9CF /* Circle */,
+				937A45F6BC11A956AA7CDBBB /* Circle */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		76E9D29E61924D60AD688C59 /* Resources */ = {
+		68390591898B872EDA43170B /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				E7817A65781145E59AF06BEA /* Preview Assets.xcassets in Resources */,
-				6E1710CE56AF458BA109E68B /* Assets.xcassets in Resources */,
+				B127121F137C68F5DED62E4B /* Preview Assets.xcassets in Resources */,
+				B580903BF733D34F035FBD1F /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		5375B3BC15684ABAB0AEEA71 /* Sources */ = {
+		C647510FF64566AD1BAD32A8 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				54FE76E3DE4A42C09C16F210 /* CircleApp.swift in Sources */,
-				81C46A0834784D8781EE2EE1 /* Attendee.swift in Sources */,
-				11ACEF627976428C821A6082 /* ChatMessage.swift in Sources */,
-				7553800E33C0491899109A71 /* CircleGroup.swift in Sources */,
-				8FE15BC26EFE4D138DA9D5EE /* CircleMember.swift in Sources */,
-				274554EEC195418B8CFA5447 /* Enums.swift in Sources */,
-				EE295AF1CE274819AB7A3DBA /* Event.swift in Sources */,
-				9D7904827A0F415182A22C1C /* EventInvite.swift in Sources */,
-				4A00D9A00AFA410ABEADB7CB /* EventPhoto.swift in Sources */,
-				66C93602383C45608F5FCC1A /* Expense.swift in Sources */,
-				042A1731A6174661962C4EC6 /* RSVP.swift in Sources */,
-				F714BA93C2AC4A7DA523E0D8 /* CostSplitCalculator.swift in Sources */,
-				2DD3FE67277A46B1BD914D11 /* LocationCheckInService.swift in Sources */,
-				7D4C5F1A2846442F9A99083A /* PreviewHelper.swift in Sources */,
-				769D5344BB2045099FC1579B /* QRCodeService.swift in Sources */,
-				D2377F0E471D47FA9661CBB8 /* RecapService.swift in Sources */,
-				F7308275BC2A479CA5681E8E /* SeedData.swift in Sources */,
-				38F9C94CD1184CB9A7C0AFE8 /* CreateEventViewModel.swift in Sources */,
-				944FCDD717524D8A804F5C1C /* EventDetailViewModel.swift in Sources */,
-				9216F2355DD1477D87FA274F /* MainTabView.swift in Sources */,
-				751CFD1B9F6B4BCB82F75CC1 /* ChatListView.swift in Sources */,
-				E94323450444464C891E2AEA /* CircleDetailView.swift in Sources */,
-				AB0ECEC8F03346ADB45EA397 /* CircleFormView.swift in Sources */,
-				29EC2C8D6EC24EBCA78A6A57 /* CirclesListView.swift in Sources */,
-				1CECBC8FB21A496DAEC32C17 /* MemberDetailView.swift in Sources */,
-				42E470F28D794FA69AFBEE63 /* AdmissionQRView.swift in Sources */,
-				03E9A1C6911F42098B68029E /* AttendanceView.swift in Sources */,
-				6B7C94D06AAC44BF84556156 /* CostSplitView.swift in Sources */,
-				332FBE643B784C29B14A08B0 /* CreateEventView.swift in Sources */,
-				964539E720BA4BC2855DB29A /* EventAlbumView.swift in Sources */,
-				BBDB6AAE1F0E4BE9AF544DCC /* EventChatView.swift in Sources */,
-				15C4FD1BCB654CE78FEDDF40 /* EventDetailView.swift in Sources */,
-				2B60AE8FF84449BD871E1922 /* EventsListView.swift in Sources */,
-				652EFCF329374500A95FC1F1 /* RSVPControl.swift in Sources */,
-				B163C917A65C48439BCB55E9 /* ProfileView.swift in Sources */,
-				D1994AF400724568B01A24B7 /* QRScannerView.swift in Sources */,
-				4EFD18D530154E12B0353E07 /* AvatarView.swift in Sources */,
-				8860415A1125492083D9D738 /* Color+Hex.swift in Sources */,
-				D04DB3805C0B487386F34263 /* EmptyStateView.swift in Sources */,
+				D773D28FCFC739C90D4D4982 /* CircleApp.swift in Sources */,
+				3DF6C356DC36DF0358C0F541 /* Attendee.swift in Sources */,
+				FFA19D4B652C5ED3C93DA2EF /* ChatMessage.swift in Sources */,
+				E4F84E684BEC0C191C1017F2 /* CircleGroup.swift in Sources */,
+				C85A195FDD955E0EB4180247 /* CircleMember.swift in Sources */,
+				7403B51FDF544A5C34D7B381 /* Enums.swift in Sources */,
+				1B75813012DCE77A9E62367D /* Event.swift in Sources */,
+				E91D75975BC4D7D10E6713D9 /* EventInvite.swift in Sources */,
+				D02AF8B36405DEBF2E0D493D /* EventPhoto.swift in Sources */,
+				8366C22D2AF3457C7E6339C2 /* Expense.swift in Sources */,
+				35BC49D157713F67A94FF86C /* RSVP.swift in Sources */,
+				E2A2F5886C0518F8708A7CC3 /* CostSplitCalculator.swift in Sources */,
+				41943E7166542835859732F4 /* LocationCheckInService.swift in Sources */,
+				3D6B62DE5BCB6141AE1C681B /* PreviewHelper.swift in Sources */,
+				DACD9FFC626060F81DE130BB /* QRCodeService.swift in Sources */,
+				FCF75C8732BFF612CAA99667 /* RecapService.swift in Sources */,
+				2FC3E62F9F693E31B77E2852 /* SeedData.swift in Sources */,
+				E04513FF3A887A384165F5B1 /* CreateEventViewModel.swift in Sources */,
+				A0A483FB7101C561CE059898 /* EventDetailViewModel.swift in Sources */,
+				06154D7C18C267BB333950FF /* MainTabView.swift in Sources */,
+				3AE72125BBF2FF6BEC277A2C /* ChatListView.swift in Sources */,
+				432DC1CD40EEBF7956C87DAA /* CircleDetailView.swift in Sources */,
+				112FD75DB46707CAAFA57B0D /* CircleFormView.swift in Sources */,
+				EF71E30309C06F4BCD50E900 /* CirclesListView.swift in Sources */,
+				AF10920C4F4B1EA11AC95ED7 /* MemberDetailView.swift in Sources */,
+				72E89BDE61812C660DCDF35C /* AdmissionQRView.swift in Sources */,
+				D2EB6511EAC29589B9AF52F8 /* AttendanceView.swift in Sources */,
+				5F67673942358F1868FFF4FF /* CostSplitView.swift in Sources */,
+				6E63B0DE3E8693B33597B858 /* CreateEventView.swift in Sources */,
+				6F194B59AE8FDEE7F35F41C9 /* EventAlbumView.swift in Sources */,
+				C33B6BEDBDB14EBAC2CE9256 /* EventChatView.swift in Sources */,
+				292FFE9CD72BA0EB366D67EF /* EventDetailView.swift in Sources */,
+				894DF2F7B89DC27EBB3EB526 /* EventsListView.swift in Sources */,
+				05631644EE1297480C36FAB0 /* RSVPControl.swift in Sources */,
+				721E2B6AD1B6E72584056EA0 /* ProfileView.swift in Sources */,
+				1A4F4E823E7E8EC027516FDA /* QRScannerView.swift in Sources */,
+				15985A23DD58CE466FE469D2 /* AvatarView.swift in Sources */,
+				055F92AB7A662F80AE1E40CE /* Color+Hex.swift in Sources */,
+				F9863889041C51B9474E3240 /* EmptyStateView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		5B71CF34562E4527B8AEF847 /* Debug */ = {
+		D62574A93C415D6A3E680910 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -433,7 +440,7 @@
 			};
 			name = Debug;
 		};
-		DD26C2C34D0749FDB45A3DF4 /* Release */ = {
+		E8C26EDC6D74A6C336BC4AC8 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -483,13 +490,14 @@
 			};
 			name = Release;
 		};
-		03E5B68F8A9C42E79332D95C /* Debug */ = {
+		91DB5CC629D1FEC1174AA0AE /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = "$(SRCROOT)/Circle/Circle.entitlements";
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
@@ -512,13 +520,14 @@
 			};
 			name = Debug;
 		};
-		4CB08FCF8B12401E94ECBE1F /* Release */ = {
+		875126F5CDAA5ED03A0B0443 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = "$(SRCROOT)/Circle/Circle.entitlements";
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
@@ -543,25 +552,25 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		1A12AF8DECD4431B81654F8C /* Build configuration list for PBXProject "Circle" */ = {
+		8FFF6D5BE3A41B8EE544363C /* Build configuration list for PBXProject "Circle" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				5B71CF34562E4527B8AEF847 /* Debug */,
-				DD26C2C34D0749FDB45A3DF4 /* Release */,
+				D62574A93C415D6A3E680910 /* Debug */,
+				E8C26EDC6D74A6C336BC4AC8 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		C27D8414D2C0467F82AF59AB /* Build configuration list for PBXNativeTarget "Circle" */ = {
+		DC6FCAB2F49380C2E573AFBF /* Build configuration list for PBXNativeTarget "Circle" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				03E5B68F8A9C42E79332D95C /* Debug */,
-				4CB08FCF8B12401E94ECBE1F /* Release */,
+				91DB5CC629D1FEC1174AA0AE /* Debug */,
+				875126F5CDAA5ED03A0B0443 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 	};
-	rootObject = BFD00432E9394EDDA68FEF43 /* Project object */;
+	rootObject = 9813F99FC740148B87038835 /* Project object */;
 }

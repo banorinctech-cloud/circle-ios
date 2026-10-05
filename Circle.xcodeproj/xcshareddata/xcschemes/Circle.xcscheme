@@ -15,7 +15,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "2BED3300CA654661833DE9CF"
+               BlueprintIdentifier = "937A45F6BC11A956AA7CDBBB"
                BuildableName = "Circle.app"
                BlueprintName = "Circle"
                ReferencedContainer = "container:Circle.xcodeproj">
@@ -46,7 +46,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "2BED3300CA654661833DE9CF"
+            BlueprintIdentifier = "937A45F6BC11A956AA7CDBBB"
             BuildableName = "Circle.app"
             BlueprintName = "Circle"
             ReferencedContainer = "container:Circle.xcodeproj">
@@ -63,7 +63,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "2BED3300CA654661833DE9CF"
+            BlueprintIdentifier = "937A45F6BC11A956AA7CDBBB"
             BuildableName = "Circle.app"
             BlueprintName = "Circle"
             ReferencedContainer = "container:Circle.xcodeproj">
