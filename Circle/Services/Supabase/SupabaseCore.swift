@@ -4,8 +4,8 @@ import Foundation
 /// The anon key is client-safe by design (it ships inside the app binary);
 /// all access is still gated by Row Level Security.
 enum SupabaseConfig {
-    static let projectURL = URL(string: "https://YOUR_PROJECT_REF.supabase.co")!
-    static let anonKey = "YOUR_ANON_KEY"
+    static let projectURL = URL(string: "https://bumtgdeakdtmudbelask.supabase.co")!
+    static let anonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ1bXRnZGVha2R0bXVkYmVsYXNrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTEyMTU3ODQsImV4cCI6MjEwNjc5MTc4NH0.Z7nu3Ti-rfmTzso5mWI01DUKwCBynFTH2kth1LoiZis"
 
     static var isConfigured: Bool {
         !anonKey.hasPrefix("YOUR_") && !projectURL.absoluteString.contains("YOUR_PROJECT")

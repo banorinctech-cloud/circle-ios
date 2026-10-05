@@ -28,6 +28,7 @@
 		8BBB1CE682D66B1981A81558 /* SupabaseClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F4BCE768F554A6FB9E2B5F8 /* SupabaseClient.swift */; };
 		238C5413CE9703B5C7DAA4AB /* SupabaseCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D470B3B0C3B752366F3F94B /* SupabaseCore.swift */; };
 		14464FC4B961C464C03257D3 /* SupabaseRealtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB75D497C8742EB0A6072CB /* SupabaseRealtime.swift */; };
+		6B4D46ACE48CD923D0CE8D28 /* SupabaseService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B8E3B723B709BAA14465C28 /* SupabaseService.swift */; };
 		E04513FF3A887A384165F5B1 /* CreateEventViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD2B908154D72553D987A382 /* CreateEventViewModel.swift */; };
 		A0A483FB7101C561CE059898 /* EventDetailViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C28C92EDFFEE2E96BC2989DD /* EventDetailViewModel.swift */; };
 		06154D7C18C267BB333950FF /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9969E771006E4D2AC9E37715 /* MainTabView.swift */; };
@@ -77,6 +78,7 @@
 		7F4BCE768F554A6FB9E2B5F8 /* SupabaseClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SupabaseClient.swift"; sourceTree = "<group>"; };
 		0D470B3B0C3B752366F3F94B /* SupabaseCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SupabaseCore.swift"; sourceTree = "<group>"; };
 		CFB75D497C8742EB0A6072CB /* SupabaseRealtime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SupabaseRealtime.swift"; sourceTree = "<group>"; };
+		8B8E3B723B709BAA14465C28 /* SupabaseService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SupabaseService.swift"; sourceTree = "<group>"; };
 		CD2B908154D72553D987A382 /* CreateEventViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CreateEventViewModel.swift"; sourceTree = "<group>"; };
 		C28C92EDFFEE2E96BC2989DD /* EventDetailViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventDetailViewModel.swift"; sourceTree = "<group>"; };
 		9969E771006E4D2AC9E37715 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainTabView.swift"; sourceTree = "<group>"; };
@@ -193,6 +195,7 @@
 				7F4BCE768F554A6FB9E2B5F8 /* SupabaseClient.swift */,
 				0D470B3B0C3B752366F3F94B /* SupabaseCore.swift */,
 				CFB75D497C8742EB0A6072CB /* SupabaseRealtime.swift */,
+				8B8E3B723B709BAA14465C28 /* SupabaseService.swift */,
 			);
 			path = "Supabase";
 			sourceTree = "<group>";
@@ -376,6 +379,7 @@
 				8BBB1CE682D66B1981A81558 /* SupabaseClient.swift in Sources */,
 				238C5413CE9703B5C7DAA4AB /* SupabaseCore.swift in Sources */,
 				14464FC4B961C464C03257D3 /* SupabaseRealtime.swift in Sources */,
+				6B4D46ACE48CD923D0CE8D28 /* SupabaseService.swift in Sources */,
 				E04513FF3A887A384165F5B1 /* CreateEventViewModel.swift in Sources */,
 				A0A483FB7101C561CE059898 /* EventDetailViewModel.swift in Sources */,
 				06154D7C18C267BB333950FF /* MainTabView.swift in Sources */,

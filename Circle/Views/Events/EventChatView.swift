@@ -6,6 +6,7 @@ struct EventChatView: View {
 
     @Query private var messages: [ChatMessage]
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var supabase: SupabaseService
     @AppStorage("circle.displayName") private var displayName = "You"
     @State private var draft = ""
 
@@ -65,16 +66,21 @@ struct EventChatView: View {
         }
         .navigationTitle("Event Chat")
         .navigationBarTitleDisplayMode(.inline)
+        .task { await supabase.openChat(eventId: event.id) }
+        .onDisappear { Task { await supabase.closeChat() } }
     }
 
     private func send() {
         let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
-        let message = ChatMessage(senderName: displayName, body: body, isMe: true, event: event)
+        // Generate the id up front so the realtime echo dedupes against this row.
+        let id = UUID()
+        let message = ChatMessage(id: id, senderName: displayName, body: body, isMe: true, event: event)
         modelContext.insert(message)
         event.messages.append(message)
         try? modelContext.save()
         draft = ""
+        Task { await supabase.sendChatMessage(id: id, eventId: event.id, body: body, senderName: displayName) }
     }
 }
 
