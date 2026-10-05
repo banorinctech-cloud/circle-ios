@@ -52,7 +52,7 @@ enum SupabaseJSON {
 
 /// Minimal type-erased JSON value for decoding dynamic payloads
 /// (e.g. realtime change records).
-enum AnyJSON: Codable, Equatable {
+enum AnyJSON: Codable, Equatable, Sendable {
     case string(String), number(Double), bool(Bool), null
     case array([AnyJSON]), object([String: AnyJSON])
 
@@ -86,6 +86,9 @@ enum AnyJSON: Codable, Equatable {
         return SupabaseJSON.decoder.dateDecodingStrategyDate(from: s)
     }
     var objectValue: [String: AnyJSON]? { if case .object(let v) = self { return v }; return nil }
+    var doubleValue: Double? { if case .number(let v) = self { return v }; return nil }
+    var boolValue: Bool? { if case .bool(let v) = self { return v }; return nil }
+    var intValue: Int? { doubleValue.map(Int.init) }
 }
 
 extension JSONDecoder {

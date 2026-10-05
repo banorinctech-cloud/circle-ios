@@ -87,6 +87,81 @@ struct RSVPDTO: Codable {
     var responded_at: Date
 }
 
+// MARK: - DTOs from realtime records
+
+extension CircleDTO {
+    init?(record: [String: AnyJSON]) {
+        guard let id = record["id"]?.uuidValue,
+              let name = record["name"]?.stringValue else { return nil }
+        self.init(id: id, name: name,
+                  detail: record["detail"]?.stringValue ?? "",
+                  color_hex: record["color_hex"]?.stringValue ?? "#2B6BA3",
+                  created_by: record["created_by"]?.uuidValue)
+    }
+}
+
+extension CircleMemberDTO {
+    init?(record: [String: AnyJSON]) {
+        guard let id = record["id"]?.uuidValue,
+              let circle_id = record["circle_id"]?.uuidValue,
+              let name = record["name"]?.stringValue else { return nil }
+        self.init(id: id, circle_id: circle_id,
+                  user_id: record["user_id"]?.uuidValue,
+                  name: name,
+                  handle: record["handle"]?.stringValue ?? "",
+                  role: record["role"]?.stringValue ?? "member")
+    }
+}
+
+extension EventDTO {
+    init?(record: [String: AnyJSON]) {
+        guard let id = record["id"]?.uuidValue,
+              let title = record["title"]?.stringValue,
+              let starts_at = record["starts_at"]?.dateValue,
+              let ends_at = record["ends_at"]?.dateValue else { return nil }
+        self.init(
+            id: id, title: title,
+            details: record["details"]?.stringValue ?? "",
+            starts_at: starts_at, ends_at: ends_at,
+            location_name: record["location_name"]?.stringValue ?? "",
+            latitude: record["latitude"]?.doubleValue ?? 0,
+            longitude: record["longitude"]?.doubleValue ?? 0,
+            geofence_radius: record["geofence_radius"]?.doubleValue ?? 100,
+            plus_ones_allowed: record["plus_ones_allowed"]?.boolValue ?? true,
+            admission_code: record["admission_code"]?.stringValue ?? "",
+            recurrence: record["recurrence"]?.stringValue ?? "none",
+            created_by: record["created_by"]?.uuidValue)
+    }
+}
+
+extension EventInviteDTO {
+    init?(record: [String: AnyJSON]) {
+        guard let id = record["id"]?.uuidValue,
+              let event_id = record["event_id"]?.uuidValue,
+              let circle_id = record["circle_id"]?.uuidValue else { return nil }
+        self.init(id: id, event_id: event_id, circle_id: circle_id,
+                  invited_by: record["invited_by"]?.uuidValue,
+                  invited_at: record["invited_at"]?.dateValue ?? Date())
+    }
+}
+
+extension RSVPDTO {
+    init?(record: [String: AnyJSON]) {
+        guard let id = record["id"]?.uuidValue,
+              let event_id = record["event_id"]?.uuidValue,
+              let guest_name = record["guest_name"]?.stringValue else { return nil }
+        self.init(
+            id: id, event_id: event_id,
+            user_id: record["user_id"]?.uuidValue,
+            guest_name: guest_name,
+            status: record["status"]?.stringValue ?? "none",
+            plus_one_count: record["plus_one_count"]?.intValue ?? 0,
+            plus_one_names: record["plus_one_names"]?.stringValue ?? "",
+            vouched: record["vouched"]?.boolValue ?? false,
+            responded_at: record["responded_at"]?.dateValue ?? Date())
+    }
+}
+
 /// The backend facade. SwiftData remains the local store (offline-first);
 /// Supabase is the source of truth that devices sync through.
 /// Chat is the first synced entity; the rest follow the same pattern.
@@ -133,6 +208,7 @@ final class SupabaseService: ObservableObject {
             await realtime.updateToken()
             await pullMyCircles()
             await pullMyEvents()
+            await refreshLiveSubscriptions()
             // Converge any pre-existing duplicate member rows, pushing the
             // merge to the server when something actually changed.
             if let container {
@@ -184,8 +260,9 @@ final class SupabaseService: ObservableObject {
         chatSubscription = await realtime.subscribe(
             table: "chat_messages", events: ["INSERT"],
             filter: "event_id=eq.\(eventId.uuidString)"
-        ) { [weak self] record in
+        ) { [weak self] change in
             Task { @MainActor in
+                guard change.type == "INSERT", let record = change.record else { return }
                 await self?.handleIncomingChat(record: record, eventId: eventId)
             }
         }
@@ -236,6 +313,9 @@ final class SupabaseService: ObservableObject {
                                  matching: ["circle_id": "eq.\(id.uuidString)"])
         try? await client.delete("circles",
                                  matching: ["id": "eq.\(id.uuidString)"])
+        liveFilters.removeValue(forKey: "circle_members")
+        liveFilters.removeValue(forKey: "event_invites")
+        await refreshLiveSubscriptions()
     }
 
     // MARK: - events
@@ -286,6 +366,7 @@ final class SupabaseService: ObservableObject {
                 try? await client.delete("rsvps",
                                          matching: ["id": "eq.\(row.id.uuidString)"])
             }
+            await refreshLiveSubscriptions()
         } catch {
             // Offline: stays local-only for now.
         }
@@ -298,6 +379,8 @@ final class SupabaseService: ObservableObject {
         try? await client.delete("event_invites", matching: ["event_id": eid])
         try? await client.delete("chat_messages", matching: ["event_id": eid])
         try? await client.delete("events", matching: ["id": eid])
+        liveFilters.removeValue(forKey: "rsvps")
+        await refreshLiveSubscriptions()
     }
 
     /// Pulls every event I'm connected to: events I created plus events
@@ -334,6 +417,53 @@ final class SupabaseService: ObservableObject {
             try? ctx.save()
         } catch {
             // Offline: keep whatever is cached locally.
+        }
+    }
+
+    // MARK: - live subscriptions
+
+    /// Filters currently subscribed per table; used to avoid redundant re-subscribes.
+    private var liveFilters: [String: String] = [:]
+
+    /// (Re)subscribes to live row changes for my circles and events.
+    /// Call at launch and whenever my circle/event set changes (join, new event).
+    func refreshLiveSubscriptions() async {
+        guard syncEnabled, let container else { return }
+        guard let me = await auth.userId else { return }
+        let ctx = container.mainContext
+        // Circles I'm in → member + invite streams.
+        let memberships: [CircleMemberDTO] = (try? await client.get(
+            "circle_members", query: ["user_id": "eq.\(me.uuidString)"])) ?? []
+        let circleIDs = Set(memberships.map { $0.circle_id })
+        if !circleIDs.isEmpty {
+            let filter = "circle_id=in.(\(circleIDs.map { $0.uuidString }.joined(separator: ",")))"
+            if liveFilters["circle_members"] != filter {
+                liveFilters["circle_members"] = filter
+                await realtime.subscribe(table: "circle_members", events: ["*"], filter: filter) {
+                    [weak self] change in
+                    Task { @MainActor in await self?.handleMemberChange(change) }
+                }
+            }
+            if liveFilters["event_invites"] != filter {
+                liveFilters["event_invites"] = filter
+                await realtime.subscribe(table: "event_invites", events: ["*"], filter: filter) {
+                    [weak self] change in
+                    Task { @MainActor in await self?.handleInviteChange(change) }
+                }
+            }
+        }
+        // My events → RSVP stream.
+        let events = (try? ctx.fetch(FetchDescriptor<Event>())) ?? []
+        let eventIDs = Set(events.map { $0.id })
+        if !eventIDs.isEmpty {
+            let filter = "event_id=in.(\(eventIDs.map { $0.uuidString }.joined(separator: ",")))"
+            if liveFilters["rsvps"] != filter {
+                liveFilters["rsvps"] = filter
+                await realtime.subscribe(table: "rsvps", events: ["*"], filter: filter) {
+                    [weak self] change in
+                    Task { @MainActor in await self?.handleRSVPChange(change) }
+                }
+            }
         }
     }
 
@@ -398,6 +528,7 @@ final class SupabaseService: ObservableObject {
             await ensureMyMembership(in: circle)
             try? ctx.save()
             joinNotice = "You joined \(dto.name)."
+            await refreshLiveSubscriptions()
         } catch {
             joinNotice = "Couldn't join that circle. Check your connection and try again."
         }
@@ -636,6 +767,96 @@ final class SupabaseService: ObservableObject {
     private func reflectMyRSVP(_ rsvp: RSVP, me: UUID?) {
         guard let me, rsvp.userId == me, let event = rsvp.event else { return }
         event.myRSVP = rsvp.status
+    }
+
+    // MARK: - private (live change handlers)
+
+    private func handleMemberChange(_ change: SupabaseRealtime.RealtimeChange) async {
+        guard let container else { return }
+        let ctx = container.mainContext
+        switch change.type {
+        case "DELETE":
+            guard let id = change.oldRecord?["id"]?.uuidValue else { return }
+            let mid = id
+            guard let row = try? ctx.fetch(
+                FetchDescriptor<CircleMember>(predicate: #Predicate { $0.id == mid })
+            ).first else { return }
+            let me = await auth.userId
+            let wasMe = me != nil && row.userId == me
+            let circle = row.circleGroup
+            ctx.delete(row)
+            if wasMe, let circle {
+                // I was removed from the circle: drop it locally too.
+                ctx.delete(circle)
+            }
+            try? ctx.save()
+        default: // INSERT, UPDATE
+            guard let record = change.record,
+                  let dto = CircleMemberDTO(record: record) else { return }
+            await upsertLocalMember(dto, in: ctx)
+            try? ctx.save()
+        }
+    }
+
+    private func handleInviteChange(_ change: SupabaseRealtime.RealtimeChange) async {
+        guard let container else { return }
+        let ctx = container.mainContext
+        switch change.type {
+        case "DELETE":
+            guard let id = change.oldRecord?["id"]?.uuidValue else { return }
+            let iid = id
+            if let row = try? ctx.fetch(
+                FetchDescriptor<EventInvite>(predicate: #Predicate { $0.id == iid })
+            ).first {
+                ctx.delete(row)
+                try? ctx.save()
+            }
+        default: // INSERT, UPDATE
+            guard let record = change.record,
+                  let dto = EventInviteDTO(record: record) else { return }
+            let eid = dto.event_id
+            let known = (try? ctx.fetch(
+                FetchDescriptor<Event>(predicate: #Predicate { $0.id == eid })
+            ).first) != nil
+            upsertLocalInvite(dto, in: ctx)
+            if !known {
+                // Brand-new event for me: fetch it plus its RSVPs.
+                if let events: [EventDTO] = try? await client.get(
+                    "events", query: ["id": "eq.\(eid.uuidString)"]),
+                   let eventDTO = events.first {
+                    upsertLocalEvent(eventDTO, in: ctx)
+                    if let rsvps: [RSVPDTO] = try? await client.get(
+                        "rsvps", query: ["event_id": "eq.\(eid.uuidString)"]) {
+                        for r in rsvps { await upsertLocalRSVP(r, in: ctx) }
+                    }
+                }
+                try? ctx.save()
+                await refreshLiveSubscriptions() // new event → widen the RSVP stream
+            } else {
+                try? ctx.save()
+            }
+        }
+    }
+
+    private func handleRSVPChange(_ change: SupabaseRealtime.RealtimeChange) async {
+        guard let container else { return }
+        let ctx = container.mainContext
+        switch change.type {
+        case "DELETE":
+            guard let id = change.oldRecord?["id"]?.uuidValue else { return }
+            let rid = id
+            if let row = try? ctx.fetch(
+                FetchDescriptor<RSVP>(predicate: #Predicate { $0.id == rid })
+            ).first {
+                ctx.delete(row)
+                try? ctx.save()
+            }
+        default: // INSERT, UPDATE
+            guard let record = change.record,
+                  let dto = RSVPDTO(record: record) else { return }
+            await upsertLocalRSVP(dto, in: ctx)
+            try? ctx.save()
+        }
     }
 
     // MARK: - private

@@ -15,7 +15,17 @@ actor SupabaseRealtime {
         let topic: String
     }
 
-    typealias RecordHandler = @Sendable ([String: AnyJSON]) -> Void
+    typealias RecordHandler = @Sendable (RealtimeChange) -> Void
+
+    /// A postgres_changes event: the type plus the new and/or old row.
+    struct RealtimeChange: Sendable {
+        /// "INSERT", "UPDATE" or "DELETE".
+        let type: String
+        /// The new row (INSERT/UPDATE).
+        let record: [String: AnyJSON]?
+        /// The old row (UPDATE/DELETE).
+        let oldRecord: [String: AnyJSON]?
+    }
 
     private struct PhoenixMessage<P: Codable>: Codable {
         var topic: String
@@ -224,9 +234,11 @@ actor SupabaseRealtime {
         case "postgres_changes":
             guard let change = try? SupabaseJSON.decoder.decode(
                     PhoenixMessage<ChangePayload>.self, from: data),
-                  let record = change.payload.data.record,
                   let handler = subscriptions[env.topic]?.handler else { return }
-            handler(record)
+            let payload = change.payload
+            handler(RealtimeChange(type: payload.type,
+                                   record: payload.data.record,
+                                   oldRecord: payload.data.old_record))
         case "phx_error", "phx_close":
             Task { await self.handleDisconnect() }
         default:
