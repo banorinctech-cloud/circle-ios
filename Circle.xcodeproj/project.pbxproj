@@ -94,7 +94,6 @@
 		49FBFBD7B7348C4C910F8576 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		CB3581375B1E4321FC17438D /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		04AEEDC411F7E35CF3342449 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		C7FB35127AB6AE4A276808A6 /* Circle.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Circle.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -136,7 +135,6 @@
 				BB59965714A2AA7E4BA5A819 /* ViewModels */,
 				5482F573C3066835C5B0FC09 /* Views */,
 				04AEEDC411F7E35CF3342449 /* Info.plist */,
-				C7FB35127AB6AE4A276808A6 /* Circle.entitlements */,
 			);
 			path = Circle;
 			sourceTree = "<group>";
@@ -284,11 +282,6 @@
 			productName = Circle;
 			productReference = 212294C9400268795E8DD23D /* Circle.app */;
 			productType = "com.apple.product-type.application";
-			SystemCapabilities = {
-				com.apple.iCloud = {
-					enabled = 1;
-				};
-			};
 	};
 /* End PBXNativeTarget section */
 
@@ -497,7 +490,6 @@
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CODE_SIGN_ENTITLEMENTS = "$(SRCROOT)/Circle/Circle.entitlements";
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
@@ -527,7 +519,6 @@
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CODE_SIGN_ENTITLEMENTS = "$(SRCROOT)/Circle/Circle.entitlements";
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;

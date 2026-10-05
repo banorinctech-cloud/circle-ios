@@ -56,11 +56,9 @@ for rel, grp in swift_files:
 ASSETS = 'Assets.xcassets'
 PREVIEW_ASSETS = os.path.join('Preview Content', 'Preview Assets.xcassets')
 INFOPLIST = 'Info.plist'
-ENTITLEMENTS = 'Circle.entitlements'
 fileref[ASSETS] = getid('fr:assets')
 fileref[PREVIEW_ASSETS] = getid('fr:previewassets')
 fileref[INFOPLIST] = getid('fr:infoplist')
-fileref[ENTITLEMENTS] = getid('fr:entitlements')
 buildfile[ASSETS] = getid('bf:assets')
 buildfile[PREVIEW_ASSETS] = getid('bf:previewassets')
 
@@ -100,7 +98,6 @@ for rel, grp in swift_files:
 W(f'\t\t{fileref[ASSETS]} /* Assets.xcassets */ = {{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; }};')
 W(f'\t\t{fileref[PREVIEW_ASSETS]} /* Preview Assets.xcassets */ = {{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; }};')
 W(f'\t\t{fileref[INFOPLIST]} /* Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; }};')
-W(f'\t\t{fileref[ENTITLEMENTS]} /* Circle.entitlements */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Circle.entitlements; sourceTree = "<group>"; }};')
 W('/* End PBXFileReference section */')
 W('')
 
@@ -144,7 +141,6 @@ for g in sorted(subgroups):
     if os.sep not in g:  # top-level only; nested groups hang under their parent
         app_children.append((groupid[g], g))
 app_children.append((fileref[INFOPLIST], 'Info.plist'))
-app_children.append((fileref[ENTITLEMENTS], 'Circle.entitlements'))
 grp_block(APP_GROUP, app_children, path='Circle')
 # preview content
 grp_block(groupid['Preview Content'], [(fileref[PREVIEW_ASSETS], 'Preview Assets.xcassets')], path='"Preview Content"')
@@ -183,11 +179,6 @@ W('\t\t\t);')
 W('\t\t\tproductName = Circle;')
 W(f'\t\t\tproductReference = {APP_REF} /* Circle.app */;')
 W('\t\t\tproductType = "com.apple.product-type.application";')
-W('\t\t\tSystemCapabilities = {')
-W('\t\t\t\tcom.apple.iCloud = {')
-W('\t\t\t\t\tenabled = 1;')
-W('\t\t\t\t};')
-W('\t\t\t};')
 W('\t};')
 W('/* End PBXNativeTarget section */')
 W('')
@@ -340,7 +331,6 @@ tgt_base = [
     ('ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS', 'YES'),
     ('ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME', 'AccentColor'),
     ('CODE_SIGN_STYLE', 'Automatic'),
-    ('CODE_SIGN_ENTITLEMENTS', '"$(SRCROOT)/Circle/Circle.entitlements"'),
     ('CURRENT_PROJECT_VERSION', '1'),
     ('DEVELOPMENT_TEAM', '""'),
     ('ENABLE_PREVIEWS', 'YES'),
