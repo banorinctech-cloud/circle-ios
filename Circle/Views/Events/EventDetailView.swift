@@ -16,7 +16,8 @@ struct EventDetailView: View {
 
     init(event: Event) {
         self.event = event
-        _viewModel = State(initialValue: EventDetailViewModel(event: event))
+        let name = UserDefaults.standard.string(forKey: "circle.displayName") ?? "You"
+        _viewModel = State(initialValue: EventDetailViewModel(event: event, myName: name))
     }
 
     var body: some View {
@@ -243,4 +244,5 @@ private struct GuestRow: View {
         EventDetailView(event: event)
     }
     .modelContainer(container)
+    .environmentObject(MainActor.assumeIsolated { SupabaseService.shared })
 }

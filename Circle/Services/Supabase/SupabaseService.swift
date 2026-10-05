@@ -51,6 +51,42 @@ struct CircleMemberDTO: Codable {
     var role: String
 }
 
+struct EventDTO: Codable {
+    var id: UUID
+    var title: String
+    var details: String
+    var starts_at: Date
+    var ends_at: Date
+    var location_name: String
+    var latitude: Double
+    var longitude: Double
+    var geofence_radius: Double
+    var plus_ones_allowed: Bool
+    var admission_code: String
+    var recurrence: String
+    var created_by: UUID?
+}
+
+struct EventInviteDTO: Codable {
+    var id: UUID
+    var event_id: UUID
+    var circle_id: UUID
+    var invited_by: UUID?
+    var invited_at: Date
+}
+
+struct RSVPDTO: Codable {
+    var id: UUID
+    var event_id: UUID
+    var user_id: UUID?
+    var guest_name: String
+    var status: String
+    var plus_one_count: Int
+    var plus_one_names: String
+    var vouched: Bool
+    var responded_at: Date
+}
+
 /// The backend facade. SwiftData remains the local store (offline-first);
 /// Supabase is the source of truth that devices sync through.
 /// Chat is the first synced entity; the rest follow the same pattern.
@@ -96,6 +132,7 @@ final class SupabaseService: ObservableObject {
             await realtime.connect()
             await realtime.updateToken()
             await pullMyCircles()
+            await pullMyEvents()
             // Converge any pre-existing duplicate member rows, pushing the
             // merge to the server when something actually changed.
             if let container {
@@ -174,6 +211,7 @@ final class SupabaseService: ObservableObject {
             let _: CircleDTO = try await client.upsert("circles", circleDTO)
             await dedupeMembers(of: circle, in: container.mainContext)
             for member in circle.members {
+                member.handle = cleanHandle(member.handle)
                 let dto = CircleMemberDTO(id: member.id, circle_id: circle.id,
                                           user_id: member.userId, name: member.name,
                                           handle: member.handle, role: "member")
@@ -198,6 +236,105 @@ final class SupabaseService: ObservableObject {
                                  matching: ["circle_id": "eq.\(id.uuidString)"])
         try? await client.delete("circles",
                                  matching: ["id": "eq.\(id.uuidString)"])
+    }
+
+    // MARK: - events
+
+    /// Upserts the event plus its invites and RSVPs, deleting remote rows
+    /// that no longer exist locally.
+    func syncEvent(_ event: Event) async {
+        guard syncEnabled else { return }
+        let me = await auth.userId
+        do {
+            let dto = EventDTO(
+                id: event.id, title: event.title, details: event.details,
+                starts_at: event.startsAt, ends_at: event.endsAt,
+                location_name: event.locationName, latitude: event.latitude,
+                longitude: event.longitude, geofence_radius: event.geofenceRadius,
+                plus_ones_allowed: event.plusOnesAllowed,
+                admission_code: event.admissionCode,
+                recurrence: event.recurrence.rawValue, created_by: me)
+            let _: EventDTO = try await client.upsert("events", dto)
+            await dedupeRSVPs(of: event)
+            for invite in event.invites {
+                guard let circle = invite.circleGroup else { continue }
+                let dto = EventInviteDTO(id: invite.id, event_id: event.id,
+                                         circle_id: circle.id, invited_by: me,
+                                         invited_at: invite.invitedAt)
+                let _: EventInviteDTO = try await client.upsert("event_invites", dto)
+            }
+            for rsvp in event.rsvps {
+                let dto = RSVPDTO(id: rsvp.id, event_id: event.id, user_id: rsvp.userId,
+                                  guest_name: rsvp.guestName, status: rsvp.status.rawValue,
+                                  plus_one_count: rsvp.plusOneCount,
+                                  plus_one_names: rsvp.plusOneNames,
+                                  vouched: rsvp.vouched, responded_at: rsvp.respondedAt)
+                let _: RSVPDTO = try await client.upsert("rsvps", dto)
+            }
+            let eid = event.id.uuidString
+            let remoteInvites: [EventInviteDTO]? = try await client.get(
+                "event_invites", query: ["event_id": "eq.\(eid)"])
+            let localInviteIDs = Set(event.invites.map { $0.id })
+            for row in remoteInvites ?? [] where !localInviteIDs.contains(row.id) {
+                try? await client.delete("event_invites",
+                                         matching: ["id": "eq.\(row.id.uuidString)"])
+            }
+            let remoteRSVPs: [RSVPDTO]? = try await client.get(
+                "rsvps", query: ["event_id": "eq.\(eid)"])
+            let localRSVPIDs = Set(event.rsvps.map { $0.id })
+            for row in remoteRSVPs ?? [] where !localRSVPIDs.contains(row.id) {
+                try? await client.delete("rsvps",
+                                         matching: ["id": "eq.\(row.id.uuidString)"])
+            }
+        } catch {
+            // Offline: stays local-only for now.
+        }
+    }
+
+    func deleteEvent(id: UUID) async {
+        guard syncEnabled else { return }
+        let eid = "eq.\(id.uuidString)"
+        try? await client.delete("rsvps", matching: ["event_id": eid])
+        try? await client.delete("event_invites", matching: ["event_id": eid])
+        try? await client.delete("chat_messages", matching: ["event_id": eid])
+        try? await client.delete("events", matching: ["id": eid])
+    }
+
+    /// Pulls every event I'm connected to: events I created plus events
+    /// inviting any circle I'm a member of.
+    func pullMyEvents() async {
+        guard syncEnabled, let container else { return }
+        guard let me = await auth.userId else { return }
+        let ctx = container.mainContext
+        do {
+            let memberships: [CircleMemberDTO] = try await client.get(
+                "circle_members", query: ["user_id": "eq.\(me.uuidString)"])
+            let circleIDs = Set(memberships.map { $0.circle_id })
+            var eventIDs = Set<UUID>()
+            if !circleIDs.isEmpty {
+                let idList = circleIDs.map { $0.uuidString }.joined(separator: ",")
+                let invites: [EventInviteDTO] = try await client.get(
+                    "event_invites", query: ["circle_id": "in.(\(idList))"])
+                eventIDs.formUnion(invites.map { $0.event_id })
+            }
+            let mine: [EventDTO] = try await client.get(
+                "events", query: ["created_by": "eq.\(me.uuidString)"])
+            eventIDs.formUnion(mine.map { $0.id })
+            guard !eventIDs.isEmpty else { return }
+            let idList = eventIDs.map { $0.uuidString }.joined(separator: ",")
+            let events: [EventDTO] = try await client.get(
+                "events", query: ["id": "in.(\(idList))"])
+            let invites: [EventInviteDTO] = try await client.get(
+                "event_invites", query: ["event_id": "in.(\(idList))"])
+            let rsvps: [RSVPDTO] = try await client.get(
+                "rsvps", query: ["event_id": "in.(\(idList))"])
+            for dto in events { upsertLocalEvent(dto, in: ctx) }
+            for dto in invites { upsertLocalInvite(dto, in: ctx) }
+            for dto in rsvps { await upsertLocalRSVP(dto, in: ctx) }
+            try? ctx.save()
+        } catch {
+            // Offline: keep whatever is cached locally.
+        }
     }
 
     /// Pulls every circle I'm a member of (fresh device or new install).
@@ -292,6 +429,7 @@ final class SupabaseService: ObservableObject {
         if let mine = keeperByUser[me] {
             mine.isMe = true
             mine.name = myDisplayName
+            mine.handle = cleanHandle(mine.handle)
         }
         guard !dupes.isEmpty else { return }
         for dupe in dupes {
@@ -299,6 +437,17 @@ final class SupabaseService: ObservableObject {
             ctx.delete(dupe)
         }
         try? ctx.save()
+    }
+
+    /// The seed data used "me" as a handle placeholder; linked rows shouldn't carry it.
+    private func cleanHandle(_ handle: String) -> String {
+        handle == "me" ? "" : handle
+    }
+
+    /// Matches the local user's guest name, including the legacy "You" default
+    /// used before display names were wired into RSVPs.
+    private func isMyGuestName(_ name: String) -> Bool {
+        name == myDisplayName || name == "You"
     }
 
     private func ensureMyMembership(in circle: CircleGroup) async {
@@ -310,6 +459,7 @@ final class SupabaseService: ObservableObject {
             mine = existing
             mine.userId = me
             mine.isMe = true
+            mine.handle = cleanHandle(mine.handle)
         } else {
             mine = CircleMember(name: myDisplayName, userId: me, isMe: true, circleGroup: circle)
             ctx.insert(mine)
@@ -342,7 +492,7 @@ final class SupabaseService: ObservableObject {
             FetchDescriptor<CircleMember>(predicate: #Predicate { $0.id == id })
         ).first {
             existing.name = dto.name
-            existing.handle = dto.handle
+            existing.handle = cleanHandle(dto.handle)
             existing.userId = dto.user_id
             return
         }
@@ -362,14 +512,130 @@ final class SupabaseService: ObservableObject {
         if let uid = dto.user_id,
            let match = target.members.first(where: { $0.userId == uid || ($0.isMe && uid == me) }) {
             match.name = dto.name
-            match.handle = dto.handle
+            match.handle = cleanHandle(dto.handle)
             match.userId = uid
             return
         }
-        let member = CircleMember(id: dto.id, name: dto.name, handle: dto.handle,
+        let member = CircleMember(id: dto.id, name: dto.name, handle: cleanHandle(dto.handle),
                                   userId: dto.user_id, circleGroup: target)
         ctx.insert(member)
         target.members.append(member)
+    }
+
+    // MARK: - private (events)
+
+    /// Merges duplicate RSVP rows for the same linked user within an event.
+    private func dedupeRSVPs(of event: Event) async {
+        guard let me = await auth.userId, let container else { return }
+        let ctx = container.mainContext
+        var keeperByUser: [UUID: RSVP] = [:]
+        var dupes: [RSVP] = []
+        for rsvp in event.rsvps {
+            guard let uid = rsvp.userId ?? (isMyGuestName(rsvp.guestName) ? me : nil) else { continue }
+            rsvp.userId = uid
+            if keeperByUser[uid] != nil { dupes.append(rsvp) }
+            else { keeperByUser[uid] = rsvp }
+        }
+        guard !dupes.isEmpty else { return }
+        for dupe in dupes {
+            event.rsvps.removeAll { $0.id == dupe.id }
+            ctx.delete(dupe)
+        }
+        try? ctx.save()
+    }
+
+    private func upsertLocalEvent(_ dto: EventDTO, in ctx: ModelContext) {
+        let id = dto.id
+        if let existing = try? ctx.fetch(
+            FetchDescriptor<Event>(predicate: #Predicate { $0.id == id })
+        ).first {
+            existing.title = dto.title
+            existing.details = dto.details
+            existing.startsAt = dto.starts_at
+            existing.endsAt = dto.ends_at
+            existing.locationName = dto.location_name
+            existing.latitude = dto.latitude
+            existing.longitude = dto.longitude
+            existing.geofenceRadius = dto.geofence_radius
+            existing.plusOnesAllowed = dto.plus_ones_allowed
+            existing.admissionCode = dto.admission_code
+            existing.recurrence = Recurrence(rawValue: dto.recurrence) ?? .none
+        } else {
+            ctx.insert(Event(id: dto.id, title: dto.title, details: dto.details,
+                             startsAt: dto.starts_at, endsAt: dto.ends_at,
+                             locationName: dto.location_name, latitude: dto.latitude,
+                             longitude: dto.longitude, geofenceRadius: dto.geofence_radius,
+                             plusOnesAllowed: dto.plus_ones_allowed,
+                             admissionCode: dto.admission_code,
+                             recurrence: Recurrence(rawValue: dto.recurrence) ?? .none))
+        }
+    }
+
+    private func upsertLocalInvite(_ dto: EventInviteDTO, in ctx: ModelContext) {
+        let id = dto.id
+        if (try? ctx.fetch(FetchDescriptor<EventInvite>(predicate: #Predicate { $0.id == id })).first) != nil {
+            return
+        }
+        let eid = dto.event_id
+        let cid = dto.circle_id
+        guard let event = try? ctx.fetch(
+            FetchDescriptor<Event>(predicate: #Predicate { $0.id == eid })).first,
+              let circle = try? ctx.fetch(
+                FetchDescriptor<CircleGroup>(predicate: #Predicate { $0.id == cid })).first
+        else { return }
+        let invite = EventInvite(id: dto.id, invitedAt: dto.invited_at, event: event, circleGroup: circle)
+        ctx.insert(invite)
+        event.invites.append(invite)
+    }
+
+    private func upsertLocalRSVP(_ dto: RSVPDTO, in ctx: ModelContext) async {
+        let id = dto.id
+        let me = await auth.userId
+        if let existing = try? ctx.fetch(
+            FetchDescriptor<RSVP>(predicate: #Predicate { $0.id == id })
+        ).first {
+            existing.guestName = dto.guest_name
+            existing.status = RSVPStatus(rawValue: dto.status) ?? .none
+            existing.plusOneCount = dto.plus_one_count
+            existing.plusOneNames = dto.plus_one_names
+            existing.vouched = dto.vouched
+            existing.respondedAt = dto.responded_at
+            existing.userId = dto.user_id
+            reflectMyRSVP(existing, me: me)
+            return
+        }
+        let eid = dto.event_id
+        guard let event = try? ctx.fetch(
+            FetchDescriptor<Event>(predicate: #Predicate { $0.id == eid })).first
+        else { return }
+        // A row for this linked user may already exist under a different id.
+        // Update it instead of duplicating.
+        if let uid = dto.user_id,
+           let match = event.rsvps.first(where: { $0.userId == uid || (isMyGuestName($0.guestName) && uid == me) }) {
+            match.guestName = dto.guest_name
+            match.status = RSVPStatus(rawValue: dto.status) ?? .none
+            match.plusOneCount = dto.plus_one_count
+            match.plusOneNames = dto.plus_one_names
+            match.vouched = dto.vouched
+            match.respondedAt = dto.responded_at
+            match.userId = uid
+            reflectMyRSVP(match, me: me)
+            return
+        }
+        let rsvp = RSVP(id: dto.id, guestName: dto.guest_name,
+                        status: RSVPStatus(rawValue: dto.status) ?? .none,
+                        plusOneCount: dto.plus_one_count, plusOneNames: dto.plus_one_names,
+                        vouched: dto.vouched, userId: dto.user_id,
+                        respondedAt: dto.responded_at, event: event)
+        ctx.insert(rsvp)
+        event.rsvps.append(rsvp)
+        reflectMyRSVP(rsvp, me: me)
+    }
+
+    /// Keeps the event's local myRSVP in step with my linked RSVP row.
+    private func reflectMyRSVP(_ rsvp: RSVP, me: UUID?) {
+        guard let me, rsvp.userId == me, let event = rsvp.event else { return }
+        event.myRSVP = rsvp.status
     }
 
     // MARK: - private

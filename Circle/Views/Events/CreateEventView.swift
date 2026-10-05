@@ -4,6 +4,7 @@ import SwiftUI
 struct CreateEventView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var supabase: SupabaseService
     @Query(sort: \CircleGroup.name, order: .forward) private var circles: [CircleGroup]
 
     @State private var viewModel = CreateEventViewModel()
@@ -90,8 +91,9 @@ struct CreateEventView: View {
     }
 
     private func create() {
-        if viewModel.save(context: modelContext) != nil {
+        if let event = viewModel.save(context: modelContext) {
             dismiss()
+            Task { await supabase.syncEvent(event) }
         } else {
             showingError = true
         }

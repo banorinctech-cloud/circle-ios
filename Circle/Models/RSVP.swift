@@ -13,6 +13,8 @@ final class RSVP {
     var plusOneNames: String
     /// True once a host has vouched this guest (or plus-one) into a circle.
     var vouched: Bool
+    /// The linked Supabase profile id when this RSVP belongs to a real app user.
+    var userId: UUID?
     var respondedAt: Date
     var event: Event?
 
@@ -23,6 +25,7 @@ final class RSVP {
         plusOneCount: Int = 0,
         plusOneNames: String = "",
         vouched: Bool = false,
+        userId: UUID? = nil,
         respondedAt: Date = Date(),
         event: Event? = nil
     ) {
@@ -32,6 +35,7 @@ final class RSVP {
         self.plusOneCount = plusOneCount
         self.plusOneNames = plusOneNames
         self.vouched = vouched
+        self.userId = userId
         self.respondedAt = respondedAt
         self.event = event
     }
