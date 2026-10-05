@@ -5,6 +5,7 @@ struct CircleDetailView: View {
     let circle: CircleGroup
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var supabase: SupabaseService
     @State private var showingEdit = false
     @State private var showingDeleteConfirm = false
 
@@ -31,6 +32,12 @@ struct CircleDetailView: View {
     /// Events that invited this circle, newest first.
     private var circleEvents: [Event] {
         invites.compactMap { $0.event }.sorted { $0.startsAt > $1.startsAt }
+    }
+
+    /// The invite link: opening it on another device joins this circle and
+    /// links the joiner's profile as a member.
+    private var inviteURL: URL {
+        URL(string: "circle://join/\(circle.id.uuidString)")!
     }
 
     var body: some View {
@@ -82,6 +89,14 @@ struct CircleDetailView: View {
                                     .padding(.vertical, 3)
                                     .background(Color.accentColor.opacity(0.15))
                                     .clipShape(Capsule())
+                            } else if member.userId != nil {
+                                Text("Linked")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.green.opacity(0.15))
+                                    .foregroundStyle(.green)
+                                    .clipShape(Capsule())
                             }
                         }
                     }
@@ -118,6 +133,10 @@ struct CircleDetailView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    ShareLink(item: inviteURL,
+                              preview: SharePreview("Join \(circle.name) on Circle")) {
+                        Label("Invite people", systemImage: "person.badge.plus")
+                    }
                     Button("Edit circle") { showingEdit = true }
                     Button("Delete circle", role: .destructive) {
                         showingDeleteConfirm = true
@@ -138,9 +157,11 @@ struct CircleDetailView: View {
             titleVisibility: .visible
         ) {
             Button("Delete", role: .destructive) {
+                let id = circle.id
                 modelContext.delete(circle)
                 try? modelContext.save()
                 dismiss()
+                Task { await supabase.deleteCircle(id: id) }
             }
         }
         .confirmationDialog(
@@ -187,6 +208,7 @@ struct CircleDetailView: View {
             }
         }
         try? modelContext.save()
+        Task { await supabase.syncCircle(circle) }
     }
 
     /// Deletes the member, optionally also removing their RSVPs from upcoming events.
@@ -201,5 +223,6 @@ struct CircleDetailView: View {
         modelContext.delete(member)
         try? modelContext.save()
         pendingRemoval = nil
+        Task { await supabase.syncCircle(circle) }
     }
 }

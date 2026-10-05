@@ -5,6 +5,7 @@ struct MainTabView: View {
     @State private var selectedTab = 0
     @State private var showingCreate = false
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var supabase: SupabaseService
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -43,10 +44,21 @@ struct MainTabView: View {
         .task {
             SeedData.seedIfNeeded(modelContext)
         }
+        .alert("Circle", isPresented: Binding(
+            get: { supabase.joinNotice != nil },
+            set: { if !$0 { supabase.joinNotice = nil } }
+        )) {
+            Button("OK") { supabase.joinNotice = nil }
+        } message: {
+            if let notice = supabase.joinNotice {
+                Text(notice)
+            }
+        }
     }
 }
 
 #Preview {
     MainTabView()
         .modelContainer(PreviewHelper.container())
+        .environmentObject(MainActor.assumeIsolated { SupabaseService.shared })
 }

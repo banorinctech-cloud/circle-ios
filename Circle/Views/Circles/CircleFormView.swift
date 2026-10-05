@@ -5,6 +5,7 @@ import SwiftUI
 struct CircleFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var supabase: SupabaseService
 
     var circle: CircleGroup?
 
@@ -87,6 +88,7 @@ struct CircleFormView: View {
 
     private func save() {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let savedCircle: CircleGroup
         if let circle {
             circle.name = trimmedName
             circle.detail = detail.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -102,6 +104,7 @@ struct CircleFormView: View {
                 modelContext.insert(member)
                 circle.members.append(member)
             }
+            savedCircle = circle
         } else {
             let newCircle = CircleGroup(
                 name: trimmedName,
@@ -114,8 +117,10 @@ struct CircleFormView: View {
                 modelContext.insert(member)
                 newCircle.members.append(member)
             }
+            savedCircle = newCircle
         }
         try? modelContext.save()
         dismiss()
+        Task { await supabase.syncCircle(savedCircle) }
     }
 }

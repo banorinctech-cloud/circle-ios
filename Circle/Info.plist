@@ -54,5 +54,16 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.banorinc.circle</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>circle</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

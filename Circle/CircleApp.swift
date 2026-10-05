@@ -30,6 +30,9 @@ struct CircleApp: App {
                     supabase.configure(container: container)
                     await supabase.start(displayName: displayName)
                 }
+                .onOpenURL { url in
+                    Task { await supabase.handleInviteURL(url) }
+                }
         }
         .modelContainer(container)
     }

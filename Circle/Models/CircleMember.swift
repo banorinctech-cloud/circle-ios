@@ -7,6 +7,9 @@ final class CircleMember {
     var name: String
     /// Phone number or handle used to identify the person.
     var handle: String
+    /// The linked Supabase profile id when this member is a real app user.
+    /// Nil for placeholder names that haven't joined yet.
+    var userId: UUID?
     /// True for the local user's own membership row.
     var isMe: Bool
     var joinedAt: Date
@@ -16,6 +19,7 @@ final class CircleMember {
         id: UUID = UUID(),
         name: String,
         handle: String = "",
+        userId: UUID? = nil,
         isMe: Bool = false,
         joinedAt: Date = Date(),
         circleGroup: CircleGroup? = nil
@@ -23,6 +27,7 @@ final class CircleMember {
         self.id = id
         self.name = name
         self.handle = handle
+        self.userId = userId
         self.isMe = isMe
         self.joinedAt = joinedAt
         self.circleGroup = circleGroup

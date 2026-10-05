@@ -34,6 +34,23 @@ struct ProfileDTO: Codable {
     var display_name: String
 }
 
+struct CircleDTO: Codable {
+    var id: UUID
+    var name: String
+    var detail: String
+    var color_hex: String
+    var created_by: UUID?
+}
+
+struct CircleMemberDTO: Codable {
+    var id: UUID
+    var circle_id: UUID
+    var user_id: UUID?
+    var name: String
+    var handle: String
+    var role: String
+}
+
 /// The backend facade. SwiftData remains the local store (offline-first);
 /// Supabase is the source of truth that devices sync through.
 /// Chat is the first synced entity; the rest follow the same pattern.
@@ -48,6 +65,9 @@ final class SupabaseService: ObservableObject {
     private var chatSubscription: SupabaseRealtime.Subscription?
 
     @Published var syncEnabled = false
+    /// Set after an invite link is opened; the UI shows it as an alert.
+    @Published var joinNotice: String?
+    private var myDisplayName = "You"
 
     init() {
         let authURL = SupabaseConfig.projectURL.appendingPathComponent("auth/v1")
@@ -66,14 +86,16 @@ final class SupabaseService: ObservableObject {
     /// and opens the realtime socket.
     func start(displayName: String) async {
         guard SupabaseConfig.isConfigured else { return }
+        myDisplayName = displayName
         do {
             _ = try await auth.accessToken()
             guard let userId = await auth.userId else { return }
             let profile = ProfileDTO(id: userId, display_name: displayName)
             let _: ProfileDTO = try await client.upsert("profiles", profile)
+            syncEnabled = true
             await realtime.connect()
             await realtime.updateToken()
-            syncEnabled = true
+            await pullMyCircles()
         } catch {
             // Offline or backend hiccup: the app keeps working local-only.
             syncEnabled = false
@@ -123,6 +145,176 @@ final class SupabaseService: ObservableObject {
             await realtime.unsubscribe(sub)
             chatSubscription = nil
         }
+    }
+
+    // MARK: - circles
+
+    /// Upserts the circle and its full member roster, deleting remote rows
+    /// that no longer exist locally.
+    func syncCircle(_ circle: CircleGroup) async {
+        guard syncEnabled else { return }
+        let me = await auth.userId
+        do {
+            let circleDTO = CircleDTO(id: circle.id, name: circle.name, detail: circle.detail,
+                                      color_hex: circle.colorHex, created_by: me)
+            let _: CircleDTO = try await client.upsert("circles", circleDTO)
+            for member in circle.members where member.isMe {
+                member.userId = me
+            }
+            for member in circle.members {
+                let dto = CircleMemberDTO(id: member.id, circle_id: circle.id,
+                                          user_id: member.userId, name: member.name,
+                                          handle: member.handle, role: "member")
+                let _: CircleMemberDTO = try await client.upsert("circle_members", dto)
+            }
+            let remote: [CircleMemberDTO]? = try await client.get(
+                "circle_members",
+                query: ["circle_id": "eq.\(circle.id.uuidString)"])
+            let localIDs = Set(circle.members.map { $0.id })
+            for row in remote ?? [] where !localIDs.contains(row.id) {
+                try? await client.delete("circle_members",
+                                         matching: ["id": "eq.\(row.id.uuidString)"])
+            }
+        } catch {
+            // Offline: stays local-only for now.
+        }
+    }
+
+    func deleteCircle(id: UUID) async {
+        guard syncEnabled else { return }
+        try? await client.delete("circle_members",
+                                 matching: ["circle_id": "eq.\(id.uuidString)"])
+        try? await client.delete("circles",
+                                 matching: ["id": "eq.\(id.uuidString)"])
+    }
+
+    /// Pulls every circle I'm a member of (fresh device or new install).
+    func pullMyCircles() async {
+        guard syncEnabled, let container else { return }
+        guard let me = await auth.userId else { return }
+        let ctx = container.mainContext
+        do {
+            let memberships: [CircleMemberDTO] = try await client.get(
+                "circle_members", query: ["user_id": "eq.\(me.uuidString)"])
+            let ids = Set(memberships.map { $0.circle_id })
+            guard !ids.isEmpty else { return }
+            let idList = ids.map { $0.uuidString }.joined(separator: ",")
+            let circles: [CircleDTO] = try await client.get(
+                "circles", query: ["id": "in.(\(idList))"])
+            for dto in circles { upsertLocalCircle(dto, in: ctx) }
+            let members: [CircleMemberDTO] = try await client.get(
+                "circle_members", query: ["circle_id": "in.(\(idList))"])
+            for dto in members { upsertLocalMember(dto, in: ctx) }
+            try? ctx.save()
+        } catch {
+            // Offline: keep whatever is cached locally.
+        }
+    }
+
+    /// Handles a `circle://join/<circle-id>` invite link.
+    func handleInviteURL(_ url: URL) async {
+        guard url.scheme == "circle", url.host == "join",
+              let idString = url.pathComponents.dropFirst().first,
+              let id = UUID(uuidString: idString)
+        else { return }
+        await joinCircle(id: id)
+    }
+
+    /// Joins a circle via invite: fetches the circle and roster, stores them
+    /// locally, and links my profile as a member.
+    func joinCircle(id: UUID) async {
+        guard syncEnabled, let container else { return }
+        let ctx = container.mainContext
+        let cid = id
+        do {
+            if let existing = try? ctx.fetch(
+                FetchDescriptor<CircleGroup>(predicate: #Predicate { $0.id == cid })
+            ).first {
+                await ensureMyMembership(in: existing)
+                joinNotice = "You're already in \(existing.name)."
+                return
+            }
+            let circles: [CircleDTO] = try await client.get(
+                "circles", query: ["id": "eq.\(id.uuidString)"])
+            guard let dto = circles.first else {
+                joinNotice = "Couldn't find that circle."
+                return
+            }
+            let circle = CircleGroup(id: dto.id, name: dto.name,
+                                     detail: dto.detail, colorHex: dto.color_hex)
+            ctx.insert(circle)
+            let members: [CircleMemberDTO] = try await client.get(
+                "circle_members", query: ["circle_id": "eq.\(id.uuidString)"])
+            for m in members { upsertLocalMember(m, in: ctx, circle: circle) }
+            await ensureMyMembership(in: circle)
+            try? ctx.save()
+            joinNotice = "You joined \(dto.name)."
+        } catch {
+            joinNotice = "Couldn't join that circle. Check your connection and try again."
+        }
+    }
+
+    // MARK: - private (circles)
+
+    private func ensureMyMembership(in circle: CircleGroup) async {
+        guard let container else { return }
+        let ctx = container.mainContext
+        guard let me = await auth.userId else { return }
+        let mine: CircleMember
+        if let existing = circle.members.first(where: { $0.userId == me || $0.isMe }) {
+            mine = existing
+            mine.userId = me
+            mine.isMe = true
+        } else {
+            mine = CircleMember(name: myDisplayName, isMe: true, userId: me, circleGroup: circle)
+            ctx.insert(mine)
+            circle.members.append(mine)
+        }
+        try? ctx.save()
+        let dto = CircleMemberDTO(id: mine.id, circle_id: circle.id, user_id: me,
+                                  name: mine.name, handle: mine.handle, role: "member")
+        let _: CircleMemberDTO? = try? await client.upsert("circle_members", dto)
+    }
+
+    private func upsertLocalCircle(_ dto: CircleDTO, in ctx: ModelContext) {
+        let id = dto.id
+        if let existing = try? ctx.fetch(
+            FetchDescriptor<CircleGroup>(predicate: #Predicate { $0.id == id })
+        ).first {
+            existing.name = dto.name
+            existing.detail = dto.detail
+            existing.colorHex = dto.color_hex
+        } else {
+            ctx.insert(CircleGroup(id: dto.id, name: dto.name,
+                                   detail: dto.detail, colorHex: dto.color_hex))
+        }
+    }
+
+    private func upsertLocalMember(_ dto: CircleMemberDTO, in ctx: ModelContext,
+                                   circle: CircleGroup? = nil) {
+        let id = dto.id
+        if let existing = try? ctx.fetch(
+            FetchDescriptor<CircleMember>(predicate: #Predicate { $0.id == id })
+        ).first {
+            existing.name = dto.name
+            existing.handle = dto.handle
+            existing.userId = dto.user_id
+            return
+        }
+        let target: CircleGroup?
+        if let circle {
+            target = circle
+        } else {
+            let cid = dto.circle_id
+            target = try? ctx.fetch(
+                FetchDescriptor<CircleGroup>(predicate: #Predicate { $0.id == cid })
+            ).first
+        }
+        guard let target else { return }
+        let member = CircleMember(id: dto.id, name: dto.name, handle: dto.handle,
+                                  userId: dto.user_id, circleGroup: target)
+        ctx.insert(member)
+        target.members.append(member)
     }
 
     // MARK: - private
