@@ -135,7 +135,8 @@ for cid, cname in sorted(top_swift, key=lambda x: x[1]):
 app_children.append((fileref[ASSETS], 'Assets.xcassets'))
 app_children.append((groupid['Preview Content'], 'Preview Content'))
 for g in sorted(subgroups):
-    app_children.append((groupid[g], g.split(os.sep)[-1] if os.sep in g else g))
+    if os.sep not in g:  # top-level only; nested groups hang under their parent
+        app_children.append((groupid[g], g))
 app_children.append((fileref[INFOPLIST], 'Info.plist'))
 grp_block(APP_GROUP, app_children, path='Circle')
 # preview content
