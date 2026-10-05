@@ -24,6 +24,10 @@
 		DACD9FFC626060F81DE130BB /* QRCodeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F2D6F32DD7D7531BAE36C11 /* QRCodeService.swift */; };
 		FCF75C8732BFF612CAA99667 /* RecapService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A78EBC4BF448A55577029F54 /* RecapService.swift */; };
 		2FC3E62F9F693E31B77E2852 /* SeedData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFEED3186BBFA2D6A36E114B /* SeedData.swift */; };
+		78DDB822858EBA61DE779F8B /* SupabaseAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88BA90817FBDCB584D1AC136 /* SupabaseAuth.swift */; };
+		8BBB1CE682D66B1981A81558 /* SupabaseClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F4BCE768F554A6FB9E2B5F8 /* SupabaseClient.swift */; };
+		238C5413CE9703B5C7DAA4AB /* SupabaseCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D470B3B0C3B752366F3F94B /* SupabaseCore.swift */; };
+		14464FC4B961C464C03257D3 /* SupabaseRealtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB75D497C8742EB0A6072CB /* SupabaseRealtime.swift */; };
 		E04513FF3A887A384165F5B1 /* CreateEventViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD2B908154D72553D987A382 /* CreateEventViewModel.swift */; };
 		A0A483FB7101C561CE059898 /* EventDetailViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C28C92EDFFEE2E96BC2989DD /* EventDetailViewModel.swift */; };
 		06154D7C18C267BB333950FF /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9969E771006E4D2AC9E37715 /* MainTabView.swift */; };
@@ -69,6 +73,10 @@
 		4F2D6F32DD7D7531BAE36C11 /* QRCodeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QRCodeService.swift"; sourceTree = "<group>"; };
 		A78EBC4BF448A55577029F54 /* RecapService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecapService.swift"; sourceTree = "<group>"; };
 		DFEED3186BBFA2D6A36E114B /* SeedData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SeedData.swift"; sourceTree = "<group>"; };
+		88BA90817FBDCB584D1AC136 /* SupabaseAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SupabaseAuth.swift"; sourceTree = "<group>"; };
+		7F4BCE768F554A6FB9E2B5F8 /* SupabaseClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SupabaseClient.swift"; sourceTree = "<group>"; };
+		0D470B3B0C3B752366F3F94B /* SupabaseCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SupabaseCore.swift"; sourceTree = "<group>"; };
+		CFB75D497C8742EB0A6072CB /* SupabaseRealtime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SupabaseRealtime.swift"; sourceTree = "<group>"; };
 		CD2B908154D72553D987A382 /* CreateEventViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CreateEventViewModel.swift"; sourceTree = "<group>"; };
 		C28C92EDFFEE2E96BC2989DD /* EventDetailViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventDetailViewModel.swift"; sourceTree = "<group>"; };
 		9969E771006E4D2AC9E37715 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainTabView.swift"; sourceTree = "<group>"; };
@@ -173,8 +181,20 @@
 				4F2D6F32DD7D7531BAE36C11 /* QRCodeService.swift */,
 				A78EBC4BF448A55577029F54 /* RecapService.swift */,
 				DFEED3186BBFA2D6A36E114B /* SeedData.swift */,
+				904F019FEDEF9739783D44FA /* Supabase */,
 			);
 			path = "Services";
+			sourceTree = "<group>";
+		};
+		904F019FEDEF9739783D44FA = {
+			isa = PBXGroup;
+			children = (
+				88BA90817FBDCB584D1AC136 /* SupabaseAuth.swift */,
+				7F4BCE768F554A6FB9E2B5F8 /* SupabaseClient.swift */,
+				0D470B3B0C3B752366F3F94B /* SupabaseCore.swift */,
+				CFB75D497C8742EB0A6072CB /* SupabaseRealtime.swift */,
+			);
+			path = "Supabase";
 			sourceTree = "<group>";
 		};
 		BB59965714A2AA7E4BA5A819 = {
@@ -352,6 +372,10 @@
 				DACD9FFC626060F81DE130BB /* QRCodeService.swift in Sources */,
 				FCF75C8732BFF612CAA99667 /* RecapService.swift in Sources */,
 				2FC3E62F9F693E31B77E2852 /* SeedData.swift in Sources */,
+				78DDB822858EBA61DE779F8B /* SupabaseAuth.swift in Sources */,
+				8BBB1CE682D66B1981A81558 /* SupabaseClient.swift in Sources */,
+				238C5413CE9703B5C7DAA4AB /* SupabaseCore.swift in Sources */,
+				14464FC4B961C464C03257D3 /* SupabaseRealtime.swift in Sources */,
 				E04513FF3A887A384165F5B1 /* CreateEventViewModel.swift in Sources */,
 				A0A483FB7101C561CE059898 /* EventDetailViewModel.swift in Sources */,
 				06154D7C18C267BB333950FF /* MainTabView.swift in Sources */,

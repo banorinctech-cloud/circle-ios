@@ -1,0 +1,186 @@
+import Foundation
+import Security
+
+/// Tiny Keychain wrapper for the Supabase session (tokens must not live in UserDefaults).
+enum KeychainStore {
+    static func save(_ data: Data, service: String, account: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+        var add = query
+        add[kSecValueData as String] = data
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    static func load(service: String, account: String) -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
+    }
+
+    static func delete(service: String, account: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
+/// Owns the Supabase Auth session: anonymous sign-in for v1
+/// (Apple Sign-In slots into `signInWithApple(idToken:)` later),
+/// proactive refresh, Keychain persistence.
+actor SupabaseAuth {
+    struct Session: Codable, Sendable {
+        var accessToken: String
+        var refreshToken: String
+        var userId: UUID
+        var expiresAt: Date
+        var isAnonymous: Bool
+
+        /// True when the token expires within 2 minutes — refresh before use.
+        func needsRefresh(now: Date = Date()) -> Bool {
+            expiresAt.timeIntervalSince(now) < 120
+        }
+    }
+
+    private struct TokenResponse: Decodable {
+        var access_token: String
+        var refresh_token: String
+        var expires_in: Double
+        var user: AuthUser
+        struct AuthUser: Decodable {
+            var id: UUID
+            var is_anonymous: Bool?
+        }
+    }
+
+    private struct ErrorBody: Decodable {
+        var error: String?
+        var msg: String?
+        var message: String?
+    }
+
+    private let baseURL: URL
+    private let anonKey: String
+    private let keychainService = "com.banorinc.circle.supabase"
+    private let keychainAccount = "session"
+    private(set) var session: Session?
+
+    init(baseURL: URL, anonKey: String) {
+        self.baseURL = baseURL
+        self.anonKey = anonKey
+        if let data = KeychainStore.load(service: keychainService, account: keychainAccount),
+           let saved = try? SupabaseJSON.decoder.decode(Session.self, from: data) {
+            self.session = saved
+        }
+    }
+
+    var isSignedIn: Bool { session != nil }
+    var userId: UUID? { session?.userId }
+
+    /// A valid access token, signing in anonymously or refreshing first if needed.
+    func accessToken() async throws -> String {
+        guard SupabaseConfig.isConfigured else { throw SupabaseError.notConfigured }
+        if let s = session, !s.needsRefresh() { return s.accessToken }
+        if session != nil {
+            try await refresh()
+        } else {
+            try await signInAnonymously()
+        }
+        guard let s = session else { throw SupabaseError.http(status: 0, message: "Sign-in produced no session") }
+        return s.accessToken
+    }
+
+    /// v1 identity: one anonymous user per device. Upgradable to a real
+    /// account later via Supabase's link-identity flow.
+    func signInAnonymously() async throws {
+        // POST /auth/v1/signup with no email/phone dispatches to SignupAnonymously.
+        let grant: TokenResponse = try await authPost(path: "signup", body: Data("{}".utf8))
+        store(grant, isAnonymous: grant.user.is_anonymous ?? true)
+    }
+
+    /// Later: AuthenticationServices -> identityToken -> here.
+    func signInWithApple(idToken: String) async throws {
+        struct Body: Encodable { var provider: String; var id_token: String }
+        let body = try SupabaseJSON.encoder.encode(Body(provider: "apple", id_token: idToken))
+        let grant: TokenResponse = try await authPost(path: "token?grant_type=id_token", body: body)
+        store(grant, isAnonymous: false)
+    }
+
+    func refresh() async throws {
+        struct Body: Encodable { var refresh_token: String }
+        let body = try SupabaseJSON.encoder.encode(Body(refresh_token: session?.refreshToken ?? ""))
+        do {
+            let grant: TokenResponse = try await authPost(path: "token?grant_type=refresh_token", body: body)
+            store(grant, isAnonymous: grant.user.is_anonymous ?? session?.isAnonymous ?? false)
+        } catch {
+            // Refresh token rejected (revoked/expired) — drop the session so the
+            // next call signs in fresh instead of retrying a dead token.
+            clearSession()
+            throw error
+        }
+    }
+
+    func signOut() async {
+        if let token = session?.accessToken {
+            var req = URLRequest(url: baseURL.appendingPathComponent("logout"))
+            req.httpMethod = "POST"
+            req.setValue(anonKey, forHTTPHeaderField: "apikey")
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            _ = try? await URLSession.shared.data(for: req)
+        }
+        clearSession()
+    }
+
+    // MARK: - private
+
+    private func store(_ grant: TokenResponse, isAnonymous: Bool) {
+        let s = Session(
+            accessToken: grant.access_token,
+            refreshToken: grant.refresh_token,
+            userId: grant.user.id,
+            expiresAt: Date().addingTimeInterval(grant.expires_in),
+            isAnonymous: isAnonymous
+        )
+        session = s
+        if let data = try? SupabaseJSON.encoder.encode(s) {
+            KeychainStore.save(data, service: keychainService, account: keychainAccount)
+        }
+    }
+
+    private func clearSession() {
+        session = nil
+        KeychainStore.delete(service: keychainService, account: keychainAccount)
+    }
+
+    private func authPost<T: Decodable>(path: String, body: Data) async throws -> T {
+        var req = URLRequest(url: baseURL.appendingPathComponent(path))
+        req.httpMethod = "POST"
+        req.setValue(anonKey, forHTTPHeaderField: "apikey")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let err = try? SupabaseJSON.decoder.decode(ErrorBody.self, from: data)
+            throw SupabaseError.http(status: status, message: err?.msg ?? err?.message ?? err?.error ?? "auth failed")
+        }
+        do {
+            return try SupabaseJSON.decoder.decode(T.self, from: data)
+        } catch {
+            throw SupabaseError.decoding(error)
+        }
+    }
+}
