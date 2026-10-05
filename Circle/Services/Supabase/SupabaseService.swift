@@ -96,6 +96,20 @@ final class SupabaseService: ObservableObject {
             await realtime.connect()
             await realtime.updateToken()
             await pullMyCircles()
+            // Converge any pre-existing duplicate member rows, pushing the
+            // merge to the server when something actually changed.
+            if let container {
+                let ctx = container.mainContext
+                if let circles = try? ctx.fetch(FetchDescriptor<CircleGroup>()) {
+                    for circle in circles {
+                        let before = circle.members.count
+                        await dedupeMembers(of: circle, in: ctx)
+                        if circle.members.count != before {
+                            await syncCircle(circle)
+                        }
+                    }
+                }
+            }
         } catch {
             // Offline or backend hiccup: the app keeps working local-only.
             syncEnabled = false
@@ -152,15 +166,13 @@ final class SupabaseService: ObservableObject {
     /// Upserts the circle and its full member roster, deleting remote rows
     /// that no longer exist locally.
     func syncCircle(_ circle: CircleGroup) async {
-        guard syncEnabled else { return }
+        guard syncEnabled, let container else { return }
         let me = await auth.userId
         do {
             let circleDTO = CircleDTO(id: circle.id, name: circle.name, detail: circle.detail,
                                       color_hex: circle.colorHex, created_by: me)
             let _: CircleDTO = try await client.upsert("circles", circleDTO)
-            for member in circle.members where member.isMe {
-                member.userId = me
-            }
+            await dedupeMembers(of: circle, in: container.mainContext)
             for member in circle.members {
                 let dto = CircleMemberDTO(id: member.id, circle_id: circle.id,
                                           user_id: member.userId, name: member.name,
@@ -204,7 +216,7 @@ final class SupabaseService: ObservableObject {
             for dto in circles { upsertLocalCircle(dto, in: ctx) }
             let members: [CircleMemberDTO] = try await client.get(
                 "circle_members", query: ["circle_id": "in.(\(idList))"])
-            for dto in members { upsertLocalMember(dto, in: ctx) }
+            for dto in members { await upsertLocalMember(dto, in: ctx) }
             try? ctx.save()
         } catch {
             // Offline: keep whatever is cached locally.
@@ -245,7 +257,7 @@ final class SupabaseService: ObservableObject {
             ctx.insert(circle)
             let members: [CircleMemberDTO] = try await client.get(
                 "circle_members", query: ["circle_id": "eq.\(id.uuidString)"])
-            for m in members { upsertLocalMember(m, in: ctx, circle: circle) }
+            for m in members { await upsertLocalMember(m, in: ctx, circle: circle) }
             await ensureMyMembership(in: circle)
             try? ctx.save()
             joinNotice = "You joined \(dto.name)."
@@ -255,6 +267,39 @@ final class SupabaseService: ObservableObject {
     }
 
     // MARK: - private (circles)
+
+    /// Merges duplicate member rows sharing a linked user id within a circle
+    /// (e.g. a seed "You" row plus a joined row under the display name).
+    /// Keeps one row per person; the local user's row keeps their display name.
+    private func dedupeMembers(of circle: CircleGroup, in ctx: ModelContext) async {
+        guard let me = await auth.userId else { return }
+        var keeperByUser: [UUID: CircleMember] = [:]
+        var dupes: [CircleMember] = []
+        for member in circle.members {
+            guard let uid = member.userId ?? (member.isMe ? me : nil) else { continue }
+            member.userId = uid
+            if let keeper = keeperByUser[uid] {
+                if member.isMe && !keeper.isMe {
+                    dupes.append(keeper)
+                    keeperByUser[uid] = member
+                } else {
+                    dupes.append(member)
+                }
+            } else {
+                keeperByUser[uid] = member
+            }
+        }
+        if let mine = keeperByUser[me] {
+            mine.isMe = true
+            mine.name = myDisplayName
+        }
+        guard !dupes.isEmpty else { return }
+        for dupe in dupes {
+            circle.members.removeAll { $0.id == dupe.id }
+            ctx.delete(dupe)
+        }
+        try? ctx.save()
+    }
 
     private func ensureMyMembership(in circle: CircleGroup) async {
         guard let container else { return }
@@ -291,7 +336,7 @@ final class SupabaseService: ObservableObject {
     }
 
     private func upsertLocalMember(_ dto: CircleMemberDTO, in ctx: ModelContext,
-                                   circle: CircleGroup? = nil) {
+                                   circle: CircleGroup? = nil) async {
         let id = dto.id
         if let existing = try? ctx.fetch(
             FetchDescriptor<CircleMember>(predicate: #Predicate { $0.id == id })
@@ -311,6 +356,16 @@ final class SupabaseService: ObservableObject {
             ).first
         }
         guard let target else { return }
+        // A row for this linked user may already exist under a different id
+        // (e.g. a local seed row). Update it instead of duplicating.
+        let me = await auth.userId
+        if let uid = dto.user_id,
+           let match = target.members.first(where: { $0.userId == uid || ($0.isMe && uid == me) }) {
+            match.name = dto.name
+            match.handle = dto.handle
+            match.userId = uid
+            return
+        }
         let member = CircleMember(id: dto.id, name: dto.name, handle: dto.handle,
                                   userId: dto.user_id, circleGroup: target)
         ctx.insert(member)
