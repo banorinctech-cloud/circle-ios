@@ -46,9 +46,9 @@ actor SupabaseRealtime {
         var response: ReplyResponse?
         struct ReplyResponse: Decodable { var reason: String? }
     }
-    private struct ChangePayload: Decodable {
+    private struct ChangePayload: Codable {
         var data: ChangeData
-        struct ChangeData: Decodable {
+        struct ChangeData: Codable {
             var record: [String: AnyJSON]?
             var old_record: [String: AnyJSON]?
         }
@@ -157,8 +157,8 @@ actor SupabaseRealtime {
         Task { [weak self] in
             guard let self else { return }
             try? await Task.sleep(for: .milliseconds(500))
-            for (topic, sub) in await self.pendingSubscriptions() {
-                await self.join(topic: topic, change: sub.filter)
+            for (topic, change) in await self.pendingSubscriptions() {
+                await self.join(topic: topic, change: change)
             }
         }
     }
@@ -174,7 +174,7 @@ actor SupabaseRealtime {
         await send(topic: topic, event: "phx_join", payload: payload)
     }
 
-    private func send<P: Encodable>(topic: String, event: String, payload: P) async {
+    private func send<P: Codable>(topic: String, event: String, payload: P) async {
         let msg = PhoenixMessage(topic: topic, event: event, payload: payload, ref: nextRef())
         guard let data = try? SupabaseJSON.encoder.encode(msg),
               let text = String(data: data, encoding: .utf8) else { return }

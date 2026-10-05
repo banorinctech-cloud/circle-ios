@@ -68,7 +68,7 @@ final class SupabaseService: ObservableObject {
         guard SupabaseConfig.isConfigured else { return }
         do {
             _ = try await auth.accessToken()
-            guard let userId = auth.userId else { return }
+            guard let userId = await auth.userId else { return }
             let profile = ProfileDTO(id: userId, display_name: displayName)
             let _: ProfileDTO = try await client.upsert("profiles", profile)
             await realtime.connect()
@@ -86,7 +86,7 @@ final class SupabaseService: ObservableObject {
     /// returned id first, so the realtime echo dedupes cleanly.
     func sendChatMessage(id: UUID = UUID(), eventId: UUID, body: String, senderName: String) async -> UUID {
         guard syncEnabled else { return id }
-        let dto = ChatMessageDTO(id: id, event_id: eventId, user_id: auth.userId,
+        let dto = ChatMessageDTO(id: id, event_id: eventId, user_id: await auth.userId,
                                  sender_name: senderName, body: body)
         do {
             let _: ChatMessageDTO = try await client.insert("chat_messages", dto)
@@ -100,11 +100,12 @@ final class SupabaseService: ObservableObject {
     func openChat(eventId: UUID) async {
         guard syncEnabled, let container else { return }
         let ctx = container.mainContext
+        let myId = await auth.userId
         if let dtos: [ChatMessageDTO] = try? await client.get(
             "chat_messages",
             query: ["event_id": "eq.\(eventId.uuidString)", "order": "sent_at.asc"]
         ) {
-            for dto in dtos { upsertChatMessage(dto, eventId: eventId, in: ctx) }
+            for dto in dtos { upsertChatMessage(dto, eventId: eventId, myId: myId, in: ctx) }
             try? ctx.save()
         }
         chatSubscription = await realtime.subscribe(
@@ -112,7 +113,7 @@ final class SupabaseService: ObservableObject {
             filter: "event_id=eq.\(eventId.uuidString)"
         ) { [weak self] record in
             Task { @MainActor in
-                self?.handleIncomingChat(record: record, eventId: eventId)
+                await self?.handleIncomingChat(record: record, eventId: eventId)
             }
         }
     }
@@ -126,20 +127,20 @@ final class SupabaseService: ObservableObject {
 
     // MARK: - private
 
-    private func handleIncomingChat(record: [String: AnyJSON], eventId: UUID) {
+    private func handleIncomingChat(record: [String: AnyJSON], eventId: UUID) async {
         guard let container, let dto = ChatMessageDTO(record: record) else { return }
-        upsertChatMessage(dto, eventId: eventId, in: container.mainContext)
+        let myId = await auth.userId
+        upsertChatMessage(dto, eventId: eventId, myId: myId, in: container.mainContext)
         try? container.mainContext.save()
     }
 
-    private func upsertChatMessage(_ dto: ChatMessageDTO, eventId: UUID, in ctx: ModelContext) {
+    private func upsertChatMessage(_ dto: ChatMessageDTO, eventId: UUID, myId: UUID?, in ctx: ModelContext) {
         let id = dto.id
         if let existing = try? ctx.fetch(FetchDescriptor<ChatMessage>(predicate: #Predicate { $0.id == id })),
            !existing.isEmpty { return }  // already have it (e.g. our own echo)
         let eid = eventId
         guard let event = try? ctx.fetch(FetchDescriptor<Event>(predicate: #Predicate { $0.id == eid })).first
         else { return }
-        let myId = auth.userId
         let message = ChatMessage(id: dto.id, senderName: dto.sender_name, body: dto.body,
                                   isMe: dto.user_id == myId, sentAt: dto.sent_at, event: event)
         ctx.insert(message)
