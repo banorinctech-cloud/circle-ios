@@ -20,19 +20,34 @@ struct CircleApp: App {
 
     @StateObject private var supabase: SupabaseService =
         MainActor.assumeIsolated { SupabaseService.shared }
-    @AppStorage("circle.displayName") private var displayName = "You"
+    @AppStorage("circle.displayName") private var displayName = ""
+
+    /// True until the user has set a real name: fresh installs, plus the
+    /// legacy "You" default from before name onboarding existed.
+    private var needsName: Bool {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed == "You"
+    }
 
     var body: some Scene {
         WindowGroup {
-            MainTabView()
-                .environmentObject(supabase)
-                .task {
-                    supabase.configure(container: container)
-                    await supabase.start(displayName: displayName)
+            Group {
+                if needsName {
+                    OnboardingView()
+                } else {
+                    MainTabView()
+                        .environmentObject(supabase)
+                        .task {
+                            supabase.configure(container: container)
+                            await supabase.start(displayName: displayName)
+                        }
                 }
-                .onOpenURL { url in
-                    Task { await supabase.handleInviteURL(url) }
-                }
+            }
+            .onOpenURL { url in
+                // Works during onboarding too: the invite is held and
+                // drained once start() finishes after the name is set.
+                Task { await supabase.handleInviteURL(url) }
+            }
         }
         .modelContainer(container)
     }
