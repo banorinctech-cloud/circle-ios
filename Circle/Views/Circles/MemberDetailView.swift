@@ -37,6 +37,11 @@ struct MemberDetailView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(member.name)
                             .font(.title3.bold())
+                        if member.isMe {
+                            Text("This is you")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
                         if !member.handle.isEmpty {
                             Text(member.handle)
                                 .font(.subheadline)
@@ -65,12 +70,6 @@ struct MemberDetailView: View {
                         }
                     }
                 }
-            }
-
-            Section {
-                Text("Full profile unlocks when \(member.name) joins one of your circles.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .navigationTitle(member.name)

@@ -22,18 +22,19 @@ struct ProfileView: View {
             List {
                 Section {
                     HStack(spacing: 14) {
-                        ZStack(alignment: .bottomTrailing) {
-                            AvatarView(name: displayName, colorHex: "#2B6BA3", size: 56,
-                                       imageURL: supabase.myAvatarURL)
-                            PhotosPicker(selection: $photoItem, matching: .images) {
+                        PhotosPicker(selection: $photoItem, matching: .images) {
+                            ZStack(alignment: .bottomTrailing) {
+                                AvatarView(name: displayName, colorHex: "#2B6BA3", size: 56,
+                                           imageURL: supabase.myAvatarURL)
                                 Image(systemName: "camera.circle.fill")
                                     .font(.title2)
                                     .foregroundStyle(.blue)
                                     .background(Circle().fill(.white))
+                                    .offset(x: 4, y: 4)
                             }
-                            .offset(x: 4, y: 4)
-                            .disabled(uploadingAvatar)
                         }
+                        .disabled(uploadingAvatar)
+                        .buttonStyle(.plain)
                         VStack(alignment: .leading) {
                             Text(displayName)
                                 .font(.title3.bold())
@@ -122,7 +123,9 @@ struct ProfileView: View {
                 TextField("Name", text: $draftName)
                 Button("Save") {
                     let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !trimmed.isEmpty { displayName = trimmed }
+                    guard !trimmed.isEmpty else { return }
+                    displayName = trimmed
+                    Task { await supabase.updateDisplayName(trimmed) }
                 }
                 Button("Cancel", role: .cancel) {}
             }

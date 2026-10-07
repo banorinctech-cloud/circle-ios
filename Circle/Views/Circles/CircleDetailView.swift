@@ -8,6 +8,7 @@ struct CircleDetailView: View {
     @EnvironmentObject private var supabase: SupabaseService
     @State private var showingEdit = false
     @State private var showingDeleteConfirm = false
+    @State private var showingLeaveConfirm = false
 
     @Query private var invites: [EventInvite]
     @Query private var allRSVPs: [RSVP]
@@ -126,7 +127,7 @@ struct CircleDetailView: View {
                         }
                     }
                 }
-                .onDelete(perform: deleteMembers)
+                .onDelete(perform: isOwner ? deleteMembers : nil)
             }
 
             Section("Events") {
@@ -164,9 +165,15 @@ struct CircleDetailView: View {
                             Label("Invite people", systemImage: "person.badge.plus")
                         }
                     }
-                    Button("Edit circle") { showingEdit = true }
-                    Button("Delete circle", role: .destructive) {
-                        showingDeleteConfirm = true
+                    if isOwner {
+                        Button("Edit circle") { showingEdit = true }
+                        Button("Delete circle", role: .destructive) {
+                            showingDeleteConfirm = true
+                        }
+                    } else {
+                        Button("Leave circle", role: .destructive) {
+                            showingLeaveConfirm = true
+                        }
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -190,6 +197,18 @@ struct CircleDetailView: View {
                 dismiss()
                 Task { await supabase.deleteCircle(id: id) }
             }
+        }
+        .confirmationDialog(
+            "Leave this circle?",
+            isPresented: $showingLeaveConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Leave", role: .destructive) {
+                let id = circle.id
+                dismiss()
+                Task { await supabase.leaveCircle(id: id) }
+            }
+            Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog(
             "Guest has RSVP'd to your events",

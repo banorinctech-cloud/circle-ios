@@ -363,6 +363,32 @@ final class SupabaseService: ObservableObject {
         if removed { try? ctx.save() }
     }
 
+    /// Leaves a circle: removes my membership locally and on the server,
+    /// then drops the local circle (and events left with no invites).
+    /// The server circle itself is untouched for remaining members.
+    func leaveCircle(id: UUID) async {
+        guard let container else { return }
+        let ctx = container.mainContext
+        let iid = id
+        guard let circle = try? ctx.fetch(
+            FetchDescriptor<CircleGroup>(predicate: #Predicate { $0.id == iid })
+        ).first else { return }
+        let me = await auth.userId
+        if syncEnabled, let me,
+           let mine = circle.members.first(where: { $0.userId == me || $0.isMe }) {
+            try? await client.delete("circle_members",
+                                     matching: ["id": "eq.\(mine.id.uuidString)"])
+        }
+        ctx.delete(circle)
+        // Drop events that now have no circle inviting them.
+        let orphans = (try? ctx.fetch(FetchDescriptor<Event>())) ?? []
+        for event in orphans where event.invites.isEmpty {
+            ctx.delete(event)
+        }
+        try? ctx.save()
+        await refreshLiveSubscriptions()
+    }
+
     // MARK: - manual sync
 
     /// Full convergence pass, also wired to pull-to-refresh: re-pulls
@@ -382,6 +408,34 @@ final class SupabaseService: ObservableObject {
         await pullMyEvents()
         await fetchMemberAvatars()
         await refreshLiveSubscriptions()
+    }
+
+    /// Updates the display name everywhere: the service cache, all local
+    /// member rows for the local user, the server profile, and the server
+    /// member rows. Without this a rename only changed the local label —
+    /// other members kept seeing the old name forever.
+    func updateDisplayName(_ newName: String) async {
+        myDisplayName = newName
+        guard let container else { return }
+        let ctx = container.mainContext
+        let mine = (try? ctx.fetch(FetchDescriptor<CircleMember>(
+            predicate: #Predicate { $0.isMe }))) ?? []
+        for m in mine { m.name = newName }
+        try? ctx.save()
+        guard syncEnabled, let me = await auth.userId else { return }
+        // Preserve the existing avatar: a blind upsert would null it out.
+        let existing: [ProfileDTO] = (try? await client.get(
+            "profiles", query: ["id": "eq.\(me.uuidString)"])) ?? []
+        let avatar = existing.first?.avatar_url ?? myAvatarURL?.absoluteString
+        let profile = ProfileDTO(id: me, display_name: newName, avatar_url: avatar)
+        let _: ProfileDTO? = try? await client.upsert("profiles", profile)
+        for m in mine {
+            guard let circle = m.circleGroup else { continue }
+            let dto = CircleMemberDTO(id: m.id, circle_id: circle.id, user_id: me,
+                                      name: newName, handle: cleanHandle(m.handle),
+                                      role: "member")
+            let _: CircleMemberDTO? = try? await client.upsert("circle_members", dto)
+        }
     }
 
     // MARK: - chat
