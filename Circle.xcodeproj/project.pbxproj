@@ -46,6 +46,7 @@
 		292FFE9CD72BA0EB366D67EF /* EventDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4509392F4BCDB11760D2D14A /* EventDetailView.swift */; };
 		894DF2F7B89DC27EBB3EB526 /* EventsListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9123D47305C49E598DB24344 /* EventsListView.swift */; };
 		05631644EE1297480C36FAB0 /* RSVPControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 852A5854365ADC27BA6547E2 /* RSVPControl.swift */; };
+		3461526DAE9A230AE6E49FD6 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23348F4143EA06B11C93D365 /* OnboardingView.swift */; };
 		721E2B6AD1B6E72584056EA0 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E451AACC780B0E2F73FFC22 /* ProfileView.swift */; };
 		1A4F4E823E7E8EC027516FDA /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BF5AF0946662E7019A6BB9F /* QRScannerView.swift */; };
 		15985A23DD58CE466FE469D2 /* AvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0ACFC12B537D9E1F8250B38 /* AvatarView.swift */; };
@@ -96,6 +97,7 @@
 		4509392F4BCDB11760D2D14A /* EventDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventDetailView.swift"; sourceTree = "<group>"; };
 		9123D47305C49E598DB24344 /* EventsListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventsListView.swift"; sourceTree = "<group>"; };
 		852A5854365ADC27BA6547E2 /* RSVPControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RSVPControl.swift"; sourceTree = "<group>"; };
+		23348F4143EA06B11C93D365 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OnboardingView.swift"; sourceTree = "<group>"; };
 		5E451AACC780B0E2F73FFC22 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProfileView.swift"; sourceTree = "<group>"; };
 		0BF5AF0946662E7019A6BB9F /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QRScannerView.swift"; sourceTree = "<group>"; };
 		E0ACFC12B537D9E1F8250B38 /* AvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AvatarView.swift"; sourceTree = "<group>"; };
@@ -216,6 +218,7 @@
 				806FC2127DE04C17DD5295F4 /* Chat */,
 				887409B907AA850AB82D617F /* Circles */,
 				B9A5F91D3F1468DFED7ADDF0 /* Events */,
+				7BD355B043C59F412B577BEB /* Onboarding */,
 				6DBD1D563000D77300FB450F /* Profile */,
 				22462C484718D2B0D1FCD258 /* QR */,
 				A022F83A42A96DD968CC8519 /* Shared */,
@@ -256,6 +259,14 @@
 				852A5854365ADC27BA6547E2 /* RSVPControl.swift */,
 			);
 			path = "Events";
+			sourceTree = "<group>";
+		};
+		7BD355B043C59F412B577BEB = {
+			isa = PBXGroup;
+			children = (
+				23348F4143EA06B11C93D365 /* OnboardingView.swift */,
+			);
+			path = "Onboarding";
 			sourceTree = "<group>";
 		};
 		6DBD1D563000D77300FB450F = {
@@ -397,6 +408,7 @@
 				292FFE9CD72BA0EB366D67EF /* EventDetailView.swift in Sources */,
 				894DF2F7B89DC27EBB3EB526 /* EventsListView.swift in Sources */,
 				05631644EE1297480C36FAB0 /* RSVPControl.swift in Sources */,
+				3461526DAE9A230AE6E49FD6 /* OnboardingView.swift in Sources */,
 				721E2B6AD1B6E72584056EA0 /* ProfileView.swift in Sources */,
 				1A4F4E823E7E8EC027516FDA /* QRScannerView.swift in Sources */,
 				15985A23DD58CE466FE469D2 /* AvatarView.swift in Sources */,
