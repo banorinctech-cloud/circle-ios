@@ -505,18 +505,14 @@ final class SupabaseService: ObservableObject {
             // Merge remote invites/RSVPs into local first — a stale local
             // list must never delete rows created by other members.
             let eid = event.id.uuidString
-            if let remoteInvites: [EventInviteDTO] = try? await client.get(
-                "event_invites", query: ["event_id": "eq.\(eid)"]) {
-                let ctx = container.mainContext
-                for row in remoteInvites { upsertLocalInvite(row, in: ctx) }
-                try? ctx.save()
-            }
-            if let remoteRSVPs: [RSVPDTO] = try? await client.get(
-                "rsvps", query: ["event_id": "eq.\(eid)"]) {
-                let ctx = container.mainContext
-                for row in remoteRSVPs { await upsertLocalRSVP(row, in: ctx) }
-                try? ctx.save()
-            }
+            let ctx = container.mainContext
+            let remoteInvites: [EventInviteDTO] = (try? await client.get(
+                "event_invites", query: ["event_id": "eq.\(eid)"])) ?? []
+            for row in remoteInvites { upsertLocalInvite(row, in: ctx) }
+            let remoteRSVPs: [RSVPDTO] = (try? await client.get(
+                "rsvps", query: ["event_id": "eq.\(eid)"])) ?? []
+            for row in remoteRSVPs { await upsertLocalRSVP(row, in: ctx) }
+            try? ctx.save()
             for invite in event.invites {
                 guard let circle = invite.circleGroup else { continue }
                 let dto = EventInviteDTO(id: invite.id, event_id: event.id,
@@ -532,18 +528,15 @@ final class SupabaseService: ObservableObject {
                                   vouched: rsvp.vouched, responded_at: rsvp.respondedAt)
                 let _: RSVPDTO = try await client.upsert("rsvps", dto)
             }
-            let eid = event.id.uuidString
-            let remoteInvites: [EventInviteDTO]? = try await client.get(
-                "event_invites", query: ["event_id": "eq.\(eid)"])
+            // Delete-missing is only safe after the merge above: anything
+            // remote-but-not-local was deliberately removed on this device.
             let localInviteIDs = Set(event.invites.map { $0.id })
-            for row in remoteInvites ?? [] where !localInviteIDs.contains(row.id) {
+            for row in remoteInvites where !localInviteIDs.contains(row.id) {
                 try? await client.delete("event_invites",
                                          matching: ["id": "eq.\(row.id.uuidString)"])
             }
-            let remoteRSVPs: [RSVPDTO]? = try await client.get(
-                "rsvps", query: ["event_id": "eq.\(eid)"])
             let localRSVPIDs = Set(event.rsvps.map { $0.id })
-            for row in remoteRSVPs ?? [] where !localRSVPIDs.contains(row.id) {
+            for row in remoteRSVPs where !localRSVPIDs.contains(row.id) {
                 try? await client.delete("rsvps",
                                          matching: ["id": "eq.\(row.id.uuidString)"])
             }
