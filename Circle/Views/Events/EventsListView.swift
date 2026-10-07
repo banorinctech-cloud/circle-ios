@@ -2,6 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct EventsListView: View {
+    @EnvironmentObject private var supabase: SupabaseService
     @State private var selectedTab = 0
 
     var body: some View {
@@ -12,6 +13,9 @@ struct EventsListView: View {
                 } else {
                     PastEventsView()
                 }
+            }
+            .refreshable {
+                await supabase.syncNow()
             }
             .navigationTitle("Events")
             .navigationDestination(for: Event.self) { event in

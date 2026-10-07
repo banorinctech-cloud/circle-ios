@@ -361,6 +361,27 @@ final class SupabaseService: ObservableObject {
         if removed { try? ctx.save() }
     }
 
+    // MARK: - manual sync
+
+    /// Full convergence pass, also wired to pull-to-refresh: re-pulls
+    /// circles, heals my membership in every local circle, re-pulls events,
+    /// and rebuilds the live subscriptions from the healed membership set.
+    func syncNow() async {
+        guard syncEnabled, let container else { return }
+        await pullMyCircles()
+        await removeDemoCircles()
+        let ctx = container.mainContext
+        if let circles = try? ctx.fetch(FetchDescriptor<CircleGroup>()) {
+            for circle in circles {
+                await ensureMyMembership(in: circle)
+            }
+            try? ctx.save()
+        }
+        await pullMyEvents()
+        await fetchMemberAvatars()
+        await refreshLiveSubscriptions()
+    }
+
     // MARK: - chat
 
     /// Posts a message. The caller creates the local SwiftData row with the
@@ -971,9 +992,9 @@ final class SupabaseService: ObservableObject {
             let known = (try? ctx.fetch(
                 FetchDescriptor<Event>(predicate: #Predicate { $0.id == eid })
             ).first) != nil
-            upsertLocalInvite(dto, in: ctx)
             if !known {
-                // Brand-new event for me: fetch it plus its RSVPs.
+                // Brand-new event for me: fetch it plus its RSVPs first —
+                // the invite link below needs the event to exist locally.
                 if let events: [EventDTO] = try? await client.get(
                     "events", query: ["id": "eq.\(eid.uuidString)"]),
                    let eventDTO = events.first {
@@ -983,9 +1004,11 @@ final class SupabaseService: ObservableObject {
                         for r in rsvps { await upsertLocalRSVP(r, in: ctx) }
                     }
                 }
+                upsertLocalInvite(dto, in: ctx)
                 try? ctx.save()
                 await refreshLiveSubscriptions() // new event → widen the RSVP stream
             } else {
+                upsertLocalInvite(dto, in: ctx)
                 try? ctx.save()
             }
         }
