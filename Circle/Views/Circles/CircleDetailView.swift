@@ -40,6 +40,27 @@ struct CircleDetailView: View {
         URL(string: "circle://join/\(circle.id.uuidString)")!
     }
 
+    /// My linked user id, if this device has joined the circle.
+    private var myUserId: UUID? {
+        circle.members.first(where: { $0.isMe })?.userId
+    }
+
+    /// Am I the circle's owner?
+    private var isOwner: Bool {
+        guard let myUserId else { return false }
+        // Nil ownerId means "created on this device before owner tracking"
+        // — treat as mine; joined circles always carry the server owner.
+        guard let ownerId = circle.ownerId else { return true }
+        return ownerId == myUserId
+    }
+
+    /// Who may invite: public circles let any member invite; private
+    /// circles restrict invites to the owner.
+    private var canInvite: Bool {
+        guard circle.members.contains(where: { $0.isMe }) else { return false }
+        return circle.invitePolicy == "public" || isOwner
+    }
+
     var body: some View {
         List {
             Section {
@@ -61,6 +82,9 @@ struct CircleDetailView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Text("\(circle.members.count) members")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(circle.invitePolicy == "public" ? "Public · any member can invite" : "Private · owner invites only")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -134,9 +158,11 @@ struct CircleDetailView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    ShareLink(item: inviteURL,
-                              preview: SharePreview("Join \(circle.name) on Circle")) {
-                        Label("Invite people", systemImage: "person.badge.plus")
+                    if canInvite {
+                        ShareLink(item: inviteURL,
+                                  preview: SharePreview("Join \(circle.name) on Circle")) {
+                            Label("Invite people", systemImage: "person.badge.plus")
+                        }
                     }
                     Button("Edit circle") { showingEdit = true }
                     Button("Delete circle", role: .destructive) {

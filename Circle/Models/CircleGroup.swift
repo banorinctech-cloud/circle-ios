@@ -10,6 +10,11 @@ final class CircleGroup {
     var detail: String
     var colorHex: String
     var createdAt: Date
+    /// Invite policy: "private" (only the owner can invite) or "public"
+    /// (any member can invite).
+    var invitePolicy: String = "private"
+    /// Server-side owner (circles.created_by). Nil for never-synced rows.
+    var ownerId: UUID?
 
     @Relationship(deleteRule: .cascade, inverse: \CircleMember.circleGroup)
     var members: [CircleMember] = []
@@ -19,12 +24,16 @@ final class CircleGroup {
         name: String,
         detail: String = "",
         colorHex: String = "#2B6BA3",
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        invitePolicy: String = "private",
+        ownerId: UUID? = nil
     ) {
         self.id = id
         self.name = name
         self.detail = detail
         self.colorHex = colorHex
         self.createdAt = createdAt
+        self.invitePolicy = invitePolicy
+        self.ownerId = ownerId
     }
 }

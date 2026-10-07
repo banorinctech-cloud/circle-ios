@@ -44,6 +44,9 @@ struct CircleDTO: Codable {
     var detail: String
     var color_hex: String
     var created_by: UUID?
+    /// "private" (owner-only invites) or "public" (any member can invite).
+    /// Defaults for rows written before the column existed.
+    var invite_policy: String = "private"
 }
 
 struct CircleMemberDTO: Codable {
@@ -436,9 +439,15 @@ final class SupabaseService: ObservableObject {
         let ctx = container.mainContext
         let me = await auth.userId
         do {
+            // Preserve ownership: claim created_by only for circles I own or
+            // that have no owner yet — never steal another owner's circle.
+            let owner = circle.ownerId ?? me
             let circleDTO = CircleDTO(id: circle.id, name: circle.name, detail: circle.detail,
-                                      color_hex: circle.colorHex, created_by: me)
+                                      color_hex: circle.colorHex, created_by: owner,
+                                      invite_policy: circle.invitePolicy)
             let _: CircleDTO = try await client.upsert("circles", circleDTO)
+            // Reflect ownership locally so invite gating works immediately.
+            if circle.ownerId == nil { circle.ownerId = owner }
             // Merge first: pull remote members into the local list BEFORE
             // pushing. A stale local list must never delete legitimate
             // remote members (e.g. people who joined via invite link while
@@ -801,9 +810,13 @@ final class SupabaseService: ObservableObject {
             existing.name = dto.name
             existing.detail = dto.detail
             existing.colorHex = dto.color_hex
+            existing.invitePolicy = dto.invite_policy
+            existing.ownerId = dto.created_by
         } else {
             ctx.insert(CircleGroup(id: dto.id, name: dto.name,
-                                   detail: dto.detail, colorHex: dto.color_hex))
+                                   detail: dto.detail, colorHex: dto.color_hex,
+                                   invitePolicy: dto.invite_policy,
+                                   ownerId: dto.created_by))
         }
     }
 

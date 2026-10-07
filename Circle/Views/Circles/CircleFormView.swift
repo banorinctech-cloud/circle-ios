@@ -12,6 +12,7 @@ struct CircleFormView: View {
     @State private var name: String
     @State private var detail: String
     @State private var colorHex: String
+    @State private var invitePolicy: String
     @State private var memberNames: [String]
     @State private var newMemberName = ""
 
@@ -22,6 +23,7 @@ struct CircleFormView: View {
         _name = State(initialValue: circle?.name ?? "")
         _detail = State(initialValue: circle?.detail ?? "")
         _colorHex = State(initialValue: circle?.colorHex ?? "#2B6BA3")
+        _invitePolicy = State(initialValue: circle?.invitePolicy ?? "private")
         _memberNames = State(initialValue: circle?.members.map { $0.name } ?? [])
     }
 
@@ -29,11 +31,35 @@ struct CircleFormView: View {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Only the owner may change who can invite (otherwise any member
+    /// could flip a private circle to public). Always allowed when creating.
+    private var canEditPolicy: Bool {
+        guard let circle else { return true }
+        guard let myId = circle.members.first(where: { $0.isMe })?.userId else { return false }
+        guard let ownerId = circle.ownerId else { return true }
+        return ownerId == myId
+    }
+
     var body: some View {
         Form {
             Section("Circle") {
                 TextField("Name (e.g. Family)", text: $name)
                 TextField("Description (optional)", text: $detail)
+            }
+
+            if canEditPolicy {
+                Section("Who can invite") {
+                    Picker("Invites", selection: $invitePolicy) {
+                        Text("Only me (Private)").tag("private")
+                        Text("Any member (Public)").tag("public")
+                    }
+                    .pickerStyle(.segmented)
+                    Text(invitePolicy == "private"
+                         ? "Only you can invite people to this circle."
+                         : "Anyone in the circle can invite new people.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Color") {
@@ -93,6 +119,7 @@ struct CircleFormView: View {
             circle.name = trimmedName
             circle.detail = detail.trimmingCharacters(in: .whitespacesAndNewlines)
             circle.colorHex = colorHex
+            circle.invitePolicy = invitePolicy
             // Remove members no longer listed.
             for member in circle.members where !memberNames.contains(member.name) {
                 modelContext.delete(member)
@@ -109,7 +136,8 @@ struct CircleFormView: View {
             let newCircle = CircleGroup(
                 name: trimmedName,
                 detail: detail.trimmingCharacters(in: .whitespacesAndNewlines),
-                colorHex: colorHex
+                colorHex: colorHex,
+                invitePolicy: invitePolicy
             )
             modelContext.insert(newCircle)
             for memberName in memberNames {
