@@ -38,6 +38,25 @@ struct ProfileDTO: Codable {
     var avatar_url: String? = nil
 }
 
+struct EventPhotoDTO: Codable {
+    var id: UUID
+    var event_id: UUID
+    var image_url: String
+    var added_by_name: String
+    var added_by_user_id: UUID?
+    var created_at: Date?
+
+    init?(record: [String: AnyJSON]) {
+        guard let id = record["id"]?.uuidValue,
+              let event_id = record["event_id"]?.uuidValue,
+              let image_url = record["image_url"]?.stringValue else { return nil }
+        self.id = id; self.event_id = event_id; self.image_url = image_url
+        self.added_by_name = record["added_by_name"]?.stringValue ?? ""
+        self.added_by_user_id = record["added_by_user_id"]?.uuidValue
+        self.created_at = record["created_at"]?.dateValue
+    }
+}
+
 struct CircleDTO: Codable {
     var id: UUID
     var name: String
@@ -387,6 +406,123 @@ final class SupabaseService: ObservableObject {
         }
         try? ctx.save()
         await refreshLiveSubscriptions()
+    }
+
+    // MARK: - event photos (shared album)
+
+    /// Resizes to a max dimension JPEG suitable for the shared album.
+    private func albumJPEG(_ data: Data, maxDimension: CGFloat = 1024) -> Data? {
+        #if canImport(UIKit)
+        guard let image = UIImage(data: data) else { return nil }
+        let longest = max(image.size.width, image.size.height)
+        guard longest > maxDimension else {
+            return image.jpegData(compressionQuality: 0.85)
+        }
+        let scale = maxDimension / longest
+        let size = CGSize(width: image.size.width * scale,
+                          height: image.size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let resized = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        return resized.jpegData(compressionQuality: 0.85)
+        #else
+        return nil
+        #endif
+    }
+
+    /// Shares a photo to the event's album: stores locally, uploads a
+    /// resized JPEG, and records the public URL on the server. The local
+    /// row's remoteURL marks it shared; pullEventPhotos backfills rows
+    /// from other members.
+    @discardableResult
+    func shareEventPhoto(_ data: Data, event: Event) async -> EventPhoto? {
+        guard let container else { return nil }
+        let ctx = container.mainContext
+        let photo = EventPhoto(imageData: data, addedBy: myDisplayName, event: event)
+        ctx.insert(photo)
+        event.photos.append(photo)
+        try? ctx.save()
+        guard syncEnabled, let jpeg = albumJPEG(data) else { return photo }
+        let me = await auth.userId
+        do {
+            let path = "\(event.id.uuidString)/\(photo.id.uuidString).jpg"
+            let url = try await client.uploadFile(
+                bucket: "event-photos", path: path,
+                data: jpeg, contentType: "image/jpeg")
+            photo.remoteURL = url.absoluteString
+            try? ctx.save()
+            let dto = EventPhotoDTO(
+                id: photo.id, event_id: event.id,
+                image_url: url.absoluteString,
+                added_by_name: myDisplayName, added_by_user_id: me,
+                created_at: photo.addedAt)
+            let _: EventPhotoDTO = try await client.upsert("event_photos", dto)
+        } catch {
+            // Offline: stays local-only; a later share retry can pick it up.
+        }
+        return photo
+    }
+
+    /// Pulls the shared album for an event, upserting rows from other members.
+    func pullEventPhotos(eventId: UUID) async {
+        guard syncEnabled, let container else { return }
+        let ctx = container.mainContext
+        let eid = eventId.uuidString
+        guard let dtos: [EventPhotoDTO] = try? await client.get(
+            "event_photos", query: ["event_id": "eq.\(eid)"]) else { return }
+        let eiv = eventId
+        guard let event = try? ctx.fetch(
+            FetchDescriptor<Event>(predicate: #Predicate { $0.id == eiv })).first
+        else { return }
+        for dto in dtos {
+            let pid = dto.id
+            if let existing = try? ctx.fetch(
+                FetchDescriptor<EventPhoto>(predicate: #Predicate { $0.id == pid })
+            ).first {
+                existing.remoteURL = dto.image_url
+                if existing.addedBy.isEmpty { existing.addedBy = dto.added_by_name }
+                continue
+            }
+            let photo = EventPhoto(id: dto.id, addedBy: dto.added_by_name,
+                                   addedAt: dto.created_at ?? Date(),
+                                   remoteURL: dto.image_url, event: event)
+            ctx.insert(photo)
+            event.photos.append(photo)
+        }
+        try? ctx.save()
+    }
+
+    /// Subscribes to new shared photos for an event. Returns the subscription
+    /// to cancel when leaving the album.
+    func subscribeEventPhotos(eventId: UUID) async -> SupabaseRealtime.Subscription? {
+        guard syncEnabled else { return nil }
+        let filter = "event_id=eq.\(eventId.uuidString)"
+        return await realtime.subscribe(
+            table: "event_photos", events: ["INSERT"], filter: filter
+        ) { [weak self] change in
+            Task { @MainActor in
+                guard change.type == "INSERT",
+                      let record = change.record,
+                      let dto = EventPhotoDTO(record: record) else { return }
+                await self?.pullEventPhotos(eventId: dto.event_id)
+            }
+        }
+    }
+
+    /// Deletes a shared photo locally and on the server.
+    func deleteEventPhoto(_ photo: EventPhoto) async {
+        guard let container else { return }
+        let ctx = container.mainContext
+        if syncEnabled {
+            try? await client.delete("event_photos",
+                                     matching: ["id": "eq.\(photo.id.uuidString)"])
+        }
+        ctx.delete(photo)
+        try? ctx.save()
+    }
+
+    /// Cancels a realtime subscription (e.g. when leaving the album view).
+    func unsubscribe(_ sub: SupabaseRealtime.Subscription) async {
+        await realtime.unsubscribe(sub)
     }
 
     // MARK: - manual sync

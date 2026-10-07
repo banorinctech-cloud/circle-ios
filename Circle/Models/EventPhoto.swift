@@ -9,6 +9,8 @@ final class EventPhoto {
     var caption: String
     var addedBy: String
     var addedAt: Date
+    /// Public URL after the photo is shared (nil = local-only, not yet uploaded).
+    var remoteURL: String?
     var event: Event?
 
     init(
@@ -17,6 +19,7 @@ final class EventPhoto {
         caption: String = "",
         addedBy: String = "",
         addedAt: Date = Date(),
+        remoteURL: String? = nil,
         event: Event? = nil
     ) {
         self.id = id
@@ -24,6 +27,7 @@ final class EventPhoto {
         self.caption = caption
         self.addedBy = addedBy
         self.addedAt = addedAt
+        self.remoteURL = remoteURL
         self.event = event
     }
 }

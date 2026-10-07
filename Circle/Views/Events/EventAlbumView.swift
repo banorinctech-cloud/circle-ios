@@ -6,12 +6,12 @@ struct EventAlbumView: View {
     let event: Event
 
     @Query private var photos: [EventPhoto]
-    @Environment(\.modelContext) private var modelContext
-    @AppStorage("circle.displayName") private var displayName = "You"
+    @EnvironmentObject private var supabase: SupabaseService
 
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showingPicker = false
     @State private var selectedPhoto: EventPhoto?
+    @State private var photoSubscription: SupabaseRealtime.Subscription?
 
     private let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
 
@@ -71,18 +71,23 @@ struct EventAlbumView: View {
         .sheet(item: $selectedPhoto) { photo in
             PhotoDetailView(photo: photo)
         }
+        .task {
+            await supabase.pullEventPhotos(eventId: event.id)
+            photoSubscription = await supabase.subscribeEventPhotos(eventId: event.id)
+        }
+        .onDisappear {
+            if let sub = photoSubscription {
+                Task { await supabase.unsubscribe(sub) }
+                photoSubscription = nil
+            }
+        }
     }
 
     private func addPhotos(from items: [PhotosPickerItem]) {
         for item in items {
             Task {
                 guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-                await MainActor.run {
-                    let photo = EventPhoto(imageData: data, addedBy: displayName, event: event)
-                    modelContext.insert(photo)
-                    event.photos.append(photo)
-                    try? modelContext.save()
-                }
+                await supabase.shareEventPhoto(data, event: event)
             }
         }
     }
@@ -97,6 +102,15 @@ private struct AlbumThumbnail: View {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
+            } else if let urlString = photo.remoteURL, let url = URL(string: urlString) {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().scaledToFill()
+                    default:
+                        Color.secondary.opacity(0.2)
+                    }
+                }
             } else {
                 Color.secondary.opacity(0.2)
             }
@@ -109,8 +123,8 @@ private struct AlbumThumbnail: View {
 
 private struct PhotoDetailView: View {
     let photo: EventPhoto
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var supabase: SupabaseService
 
     var body: some View {
         NavigationStack {
@@ -119,6 +133,15 @@ private struct PhotoDetailView: View {
                     Image(uiImage: uiImage)
                         .resizable()
                         .scaledToFit()
+                } else if let urlString = photo.remoteURL, let url = URL(string: urlString) {
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image.resizable().scaledToFit()
+                        default:
+                            ProgressView()
+                        }
+                    }
                 }
                 Text("Added by \(photo.addedBy) · \(photo.addedAt, style: .date)")
                     .font(.caption)
@@ -134,9 +157,9 @@ private struct PhotoDetailView: View {
                 }
                 ToolbarItem(placement: .destructiveAction) {
                     Button("Delete", role: .destructive) {
-                        modelContext.delete(photo)
-                        try? modelContext.save()
+                        let doomed = photo
                         dismiss()
+                        Task { await supabase.deleteEventPhoto(doomed) }
                     }
                 }
             }
