@@ -121,6 +121,12 @@ struct CircleFormView: View {
         }
         try? modelContext.save()
         dismiss()
-        Task { await supabase.syncCircle(savedCircle) }
+        Task {
+            // The creator must be a member of their own circle, or invite
+            // joins stay invisible to them and the circle is unfindable
+            // after reinstalls (all pulls are membership-based).
+            await supabase.ensureMyMembership(in: savedCircle)
+            await supabase.syncCircle(savedCircle)
+        }
     }
 }

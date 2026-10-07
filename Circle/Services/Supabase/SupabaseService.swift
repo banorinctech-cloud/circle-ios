@@ -231,21 +231,26 @@ final class SupabaseService: ObservableObject {
             await realtime.connect()
             await realtime.updateToken()
             await pullMyCircles()
+            await removeDemoCircles()
             await pullMyEvents()
             await fetchMemberAvatars()
             await refreshLiveSubscriptions()
             // Converge any pre-existing duplicate member rows, pushing the
-            // merge to the server when something actually changed.
+            // merge to the server when something actually changed. Also
+            // heals circles created by older builds that never linked the
+            // creator as a member (their joins were invisible to them).
             if let container {
                 let ctx = container.mainContext
                 if let circles = try? ctx.fetch(FetchDescriptor<CircleGroup>()) {
                     for circle in circles {
                         let before = circle.members.count
                         await dedupeMembers(of: circle, in: ctx)
+                        await ensureMyMembership(in: circle)
                         if circle.members.count != before {
                             await syncCircle(circle)
                         }
                     }
+                    await refreshLiveSubscriptions()
                 }
             }
         } catch {
@@ -326,6 +331,34 @@ final class SupabaseService: ObservableObject {
             }
         }
         if changed { try? ctx.save() }
+    }
+
+    /// One-time removal of the demo seed circles ("Family"/"Weekend Crew"
+    /// with the placeholder members). Deletes local rows and any server
+    /// rows, in case a demo circle was ever synced. Only matches the exact
+    /// demo signature: a seed name plus only placeholder member names —
+    /// a real circle a user built out is never touched.
+    private func removeDemoCircles() async {
+        guard let container else { return }
+        let ctx = container.mainContext
+        let demoNames: Set<String> = ["Maya", "Jordan", "Sam", "Riley"]
+        let circles = (try? ctx.fetch(FetchDescriptor<CircleGroup>())) ?? []
+        var removed = false
+        for circle in circles
+        where circle.name == "Family" || circle.name == "Weekend Crew" {
+            let others = Set(circle.members.map { $0.name }).subtracting(["You", myDisplayName])
+            guard !others.isEmpty, others.isSubset(of: demoNames) else { continue }
+            if syncEnabled {
+                try? await client.delete(
+                    "circle_members",
+                    matching: ["circle_id": "eq.\(circle.id.uuidString)"])
+                try? await client.delete(
+                    "circles", matching: ["id": "eq.\(circle.id.uuidString)"])
+            }
+            ctx.delete(circle)
+            removed = true
+        }
+        if removed { try? ctx.save() }
     }
 
     // MARK: - chat
@@ -695,7 +728,12 @@ final class SupabaseService: ObservableObject {
         name == myDisplayName || name == "You"
     }
 
-    private func ensureMyMembership(in circle: CircleGroup) async {
+    /// Links the local user as a member of the circle (local row + server
+    /// upsert). Idempotent: no-ops when a linked row already exists.
+    /// The creator must always be a member of their own circles — without
+    /// this, invite joins are invisible to the creator and the circle
+    /// vanishes from fresh installs (pulls are membership-based).
+    func ensureMyMembership(in circle: CircleGroup) async {
         guard let container else { return }
         let ctx = container.mainContext
         guard let me = await auth.userId else { return }

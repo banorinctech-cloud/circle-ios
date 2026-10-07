@@ -4,7 +4,6 @@ import SwiftData
 struct MainTabView: View {
     @State private var selectedTab = 0
     @State private var showingCreate = false
-    @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var supabase: SupabaseService
 
     var body: some View {
@@ -40,9 +39,6 @@ struct MainTabView: View {
             NavigationStack {
                 CreateEventView()
             }
-        }
-        .task {
-            SeedData.seedIfNeeded(modelContext)
         }
         .alert("Circle", isPresented: Binding(
             get: { supabase.joinNotice != nil },
