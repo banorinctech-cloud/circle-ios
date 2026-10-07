@@ -72,7 +72,8 @@ struct CircleDetailView: View {
                 ForEach(sortedMembers) { member in
                     NavigationLink(value: member) {
                         HStack {
-                            AvatarView(name: member.name, colorHex: circle.colorHex, size: 36)
+                            AvatarView(name: member.name, colorHex: circle.colorHex, size: 36,
+                                       imageURL: member.avatarURL.flatMap(URL.init(string:)))
                             VStack(alignment: .leading) {
                                 Text(member.name)
                                 if !member.handle.isEmpty {

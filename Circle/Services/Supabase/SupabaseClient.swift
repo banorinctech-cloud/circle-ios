@@ -82,6 +82,40 @@ final class SupabaseClient: Sendable {
         _ = try await send(path: components.url!, method: "DELETE")
     }
 
+    // MARK: - storage
+
+    /// Public URL for a file in a public storage bucket.
+    func publicURL(bucket: String, path: String) -> URL {
+        SupabaseConfig.projectURL
+            .appendingPathComponent("storage/v1/object/public/\(bucket)/\(path)")
+    }
+
+    /// Uploads (or overwrites) a file in a storage bucket. Returns the
+    /// public URL; the bucket must exist and allow the write via policy.
+    @discardableResult
+    func uploadFile(bucket: String, path: String, data: Data,
+                    contentType: String) async throws -> URL {
+        guard SupabaseConfig.isConfigured else { throw SupabaseError.notConfigured }
+        let token = try await auth.accessToken()
+        let url = SupabaseConfig.projectURL
+            .appendingPathComponent("storage/v1/object/\(bucket)/\(path)")
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue(anonKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        req.setValue("true", forHTTPHeaderField: "x-upsert")
+        req.httpBody = data
+        let (respData, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            let msg = String(data: respData, encoding: .utf8) ?? "upload failed"
+            throw SupabaseError.http(
+                status: (response as? HTTPURLResponse)?.statusCode ?? 0, message: msg)
+        }
+        return publicURL(bucket: bucket, path: path)
+    }
+
     // MARK: - transport
 
     private func send(path url: URL, method: String, body: Data? = nil, prefer: String? = nil) async throws -> (Data, HTTPURLResponse) {

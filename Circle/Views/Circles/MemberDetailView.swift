@@ -32,7 +32,8 @@ struct MemberDetailView: View {
         List {
             Section {
                 HStack(spacing: 14) {
-                    AvatarView(name: member.name, colorHex: circle.colorHex, size: 56)
+                    AvatarView(name: member.name, colorHex: circle.colorHex, size: 56,
+                               imageURL: member.avatarURL.flatMap(URL.init(string:)))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(member.name)
                             .font(.title3.bold())

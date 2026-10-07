@@ -13,6 +13,8 @@ final class CircleMember {
     /// True for the local user's own membership row.
     var isMe: Bool
     var joinedAt: Date
+    /// Public URL of the member's profile photo thumbnail, if they set one.
+    var avatarURL: String?
     var circleGroup: CircleGroup?
 
     init(
@@ -22,6 +24,7 @@ final class CircleMember {
         userId: UUID? = nil,
         isMe: Bool = false,
         joinedAt: Date = Date(),
+        avatarURL: String? = nil,
         circleGroup: CircleGroup? = nil
     ) {
         self.id = id
@@ -30,6 +33,7 @@ final class CircleMember {
         self.userId = userId
         self.isMe = isMe
         self.joinedAt = joinedAt
+        self.avatarURL = avatarURL
         self.circleGroup = circleGroup
     }
 }

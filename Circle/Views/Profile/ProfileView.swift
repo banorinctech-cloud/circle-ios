@@ -1,13 +1,17 @@
 import SwiftData
 import SwiftUI
+import PhotosUI
 
 struct ProfileView: View {
+    @EnvironmentObject private var supabase: SupabaseService
     @AppStorage("circle.displayName") private var displayName = "You"
     @Query(sort: \CircleGroup.name, order: .forward) private var circles: [CircleGroup]
     @Query private var attendees: [Attendee]
 
     @State private var editingName = false
     @State private var draftName = ""
+    @State private var photoItem: PhotosPickerItem?
+    @State private var uploadingAvatar = false
 
     private var myCircles: [CircleGroup] {
         circles.filter { $0.members.contains(where: \.isMe) }
@@ -18,13 +22,28 @@ struct ProfileView: View {
             List {
                 Section {
                     HStack(spacing: 14) {
-                        AvatarView(name: displayName, colorHex: "#2B6BA3", size: 56)
+                        ZStack(alignment: .bottomTrailing) {
+                            AvatarView(name: displayName, colorHex: "#2B6BA3", size: 56,
+                                       imageURL: supabase.myAvatarURL)
+                            PhotosPicker(selection: $photoItem, matching: .images) {
+                                Image(systemName: "camera.circle.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(.blue)
+                                    .background(Circle().fill(.white))
+                            }
+                            .offset(x: 4, y: 4)
+                            .disabled(uploadingAvatar)
+                        }
                         VStack(alignment: .leading) {
                             Text(displayName)
                                 .font(.title3.bold())
                             Text("Circle member")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                            if uploadingAvatar {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
                         }
                         Spacer()
                         Button("Edit") {
@@ -87,6 +106,18 @@ struct ProfileView: View {
                 }
             }
             .navigationTitle("Profile")
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                uploadingAvatar = true
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        await supabase.uploadAvatar(data)
+                        await supabase.fetchMemberAvatars()
+                    }
+                    uploadingAvatar = false
+                    photoItem = nil
+                }
+            }
             .alert("Display name", isPresented: $editingName) {
                 TextField("Name", text: $draftName)
                 Button("Save") {
@@ -118,4 +149,5 @@ private struct StatCell: View {
 #Preview {
     ProfileView()
         .modelContainer(PreviewHelper.container())
+        .environmentObject(SupabaseService.shared)
 }

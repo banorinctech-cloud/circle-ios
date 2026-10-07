@@ -1,6 +1,9 @@
 import Foundation
 import SwiftData
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - DTOs (snake_case matches the Postgres schema)
 
@@ -32,6 +35,7 @@ struct ChatMessageDTO: Codable {
 struct ProfileDTO: Codable {
     var id: UUID
     var display_name: String
+    var avatar_url: String? = nil
 }
 
 struct CircleDTO: Codable {
@@ -184,6 +188,8 @@ final class SupabaseService: ObservableObject {
     @Published var syncEnabled = false
     /// Set after an invite link is opened; the UI shows it as an alert.
     @Published var joinNotice: String?
+    /// The local user's profile photo URL, loaded at startup.
+    @Published var myAvatarURL: URL?
     private var myDisplayName = "You"
 
     init() {
@@ -211,13 +217,22 @@ final class SupabaseService: ObservableObject {
         do {
             _ = try await auth.accessToken()
             guard let userId = await auth.userId else { return }
-            let profile = ProfileDTO(id: userId, display_name: displayName)
+            // Preserve an existing avatar_url: a blind upsert would null it out.
+            let existing: [ProfileDTO] = (try? await client.get(
+                "profiles", query: ["id": "eq.\(userId.uuidString)"])) ?? []
+            let currentAvatar = existing.first?.avatar_url
+            let profile = ProfileDTO(id: userId, display_name: displayName,
+                                     avatar_url: currentAvatar)
             let _: ProfileDTO = try await client.upsert("profiles", profile)
+            if let urlString = profile.avatar_url, let url = URL(string: urlString) {
+                myAvatarURL = url
+            }
             syncEnabled = true
             await realtime.connect()
             await realtime.updateToken()
             await pullMyCircles()
             await pullMyEvents()
+            await fetchMemberAvatars()
             await refreshLiveSubscriptions()
             // Converge any pre-existing duplicate member rows, pushing the
             // merge to the server when something actually changed.
@@ -247,6 +262,70 @@ final class SupabaseService: ObservableObject {
         guard started, let id = pendingInviteID else { return }
         pendingInviteID = nil
         await joinCircle(id: id)
+    }
+
+    // MARK: - avatars
+
+    /// Downscales image data to a 256px thumbnail JPEG.
+    private func thumbnailJPEG(_ data: Data) -> Data? {
+        #if canImport(UIKit)
+        guard let image = UIImage(data: data) else { return nil }
+        let maxSide: CGFloat = 256
+        let scale = min(1, maxSide / max(image.size.width, image.size.height))
+        let size = CGSize(width: image.size.width * scale,
+                          height: image.size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let thumb = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        return thumb.jpegData(compressionQuality: 0.8)
+        #else
+        return nil
+        #endif
+    }
+
+    /// Uploads a profile photo thumbnail for the local user and records its
+    /// URL on the profiles row. Returns the public URL on success.
+    @discardableResult
+    func uploadAvatar(_ imageData: Data) async -> URL? {
+        guard syncEnabled, let me = await auth.userId else { return nil }
+        guard let thumb = thumbnailJPEG(imageData) else { return nil }
+        do {
+            let url = try await client.uploadFile(
+                bucket: "avatars", path: "\(me.uuidString).jpg",
+                data: thumb, contentType: "image/jpeg")
+            let profile = ProfileDTO(id: me, display_name: myDisplayName,
+                                     avatar_url: url.absoluteString)
+            let _: ProfileDTO = try await client.upsert("profiles", profile)
+            myAvatarURL = url
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    /// Refreshes local member thumbnail URLs from the profiles table.
+    /// Call after pulls/joins and when a member row changes.
+    func fetchMemberAvatars() async {
+        guard syncEnabled, let container else { return }
+        let ctx = container.mainContext
+        let members = (try? ctx.fetch(FetchDescriptor<CircleMember>())) ?? []
+        let ids = Set(members.compactMap { $0.userId?.uuidString })
+        guard !ids.isEmpty else { return }
+        let idList = ids.joined(separator: ",")
+        guard let profiles: [ProfileDTO] = try? await client.get(
+            "profiles", query: ["id": "in.(\(idList))", "select": "id,avatar_url"])
+        else { return }
+        let urls = Dictionary(uniqueKeysWithValues: profiles.compactMap { p -> (String, String)? in
+            guard let a = p.avatar_url else { return nil }
+            return (p.id.uuidString, a)
+        })
+        var changed = false
+        for m in members {
+            if let uid = m.userId?.uuidString, let a = urls[uid], m.avatarURL != a {
+                m.avatarURL = a
+                changed = true
+            }
+        }
+        if changed { try? ctx.save() }
     }
 
     // MARK: - chat
@@ -322,6 +401,9 @@ final class SupabaseService: ObservableObject {
                 try? await client.delete("circle_members",
                                          matching: ["id": "eq.\(row.id.uuidString)"])
             }
+            // A brand-new circle isn't in the live subscription filters built
+            // at launch — resubscribe so joins to this circle stream in live.
+            await refreshLiveSubscriptions()
         } catch {
             // Offline: stays local-only for now.
         }
@@ -557,6 +639,10 @@ final class SupabaseService: ObservableObject {
             try? ctx.save()
             joinNotice = "You joined \(dto.name)."
             await refreshLiveSubscriptions()
+            // The invite stream only delivers changes made after subscribing —
+            // backfill this circle's existing events right away.
+            await pullMyEvents()
+            await fetchMemberAvatars()
         } catch {
             joinNotice = "Couldn't join that circle. Check your connection and try again."
         }
@@ -823,6 +909,7 @@ final class SupabaseService: ObservableObject {
                   let dto = CircleMemberDTO(record: record) else { return }
             await upsertLocalMember(dto, in: ctx)
             try? ctx.save()
+            await fetchMemberAvatars()
         }
     }
 
