@@ -46,6 +46,23 @@ struct EventPhotoDTO: Codable {
     var added_by_user_id: UUID?
     var created_at: Date?
 
+    /// Memberwise construction (for upserts we build ourselves).
+    init(
+        id: UUID,
+        event_id: UUID,
+        image_url: String,
+        added_by_name: String,
+        added_by_user_id: UUID? = nil,
+        created_at: Date? = nil
+    ) {
+        self.id = id
+        self.event_id = event_id
+        self.image_url = image_url
+        self.added_by_name = added_by_name
+        self.added_by_user_id = added_by_user_id
+        self.created_at = created_at
+    }
+
     init?(record: [String: AnyJSON]) {
         guard let id = record["id"]?.uuidValue,
               let event_id = record["event_id"]?.uuidValue,
