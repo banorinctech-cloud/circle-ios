@@ -316,7 +316,7 @@ final class SupabaseService: ObservableObject {
         guard !ids.isEmpty else { return }
         let idList = ids.joined(separator: ",")
         guard let profiles: [ProfileDTO] = try? await client.get(
-            "profiles", query: ["id": "in.(\(idList))", "select": "id,avatar_url"])
+            "profiles", query: ["id": "in.(\(idList))", "select": "id,display_name,avatar_url"])
         else { return }
         let urls = Dictionary(uniqueKeysWithValues: profiles.compactMap { p -> (String, String)? in
             guard let a = p.avatar_url else { return nil }
