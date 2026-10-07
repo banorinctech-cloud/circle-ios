@@ -64,6 +64,24 @@ struct CircleDetailView: View {
 
     var body: some View {
         List {
+            if isOwner {
+                Section("Who can invite") {
+                    Picker("Invites", selection: Binding(
+                        get: { circle.invitePolicy },
+                        set: { Task { await supabase.setInvitePolicy($0, for: circle) } }
+                    )) {
+                        Text("Only me (Private)").tag("private")
+                        Text("Any member (Public)").tag("public")
+                    }
+                    .pickerStyle(.segmented)
+                    Text(circle.invitePolicy == "private"
+                         ? "Only you can invite people to this circle."
+                         : "Anyone in the circle can invite new people.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section {
                 HStack(spacing: 14) {
                     Circle()

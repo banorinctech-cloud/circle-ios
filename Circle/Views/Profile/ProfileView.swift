@@ -36,8 +36,15 @@ struct ProfileView: View {
                         .disabled(uploadingAvatar)
                         .buttonStyle(.plain)
                         VStack(alignment: .leading) {
-                            Text(displayName)
-                                .font(.title3.bold())
+                            Button {
+                                draftName = displayName
+                                editingName = true
+                            } label: {
+                                Text(displayName)
+                                    .font(.title3.bold())
+                                    .foregroundStyle(.primary)
+                            }
+                            .buttonStyle(.plain)
                             Text("Circle member")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -47,11 +54,6 @@ struct ProfileView: View {
                             }
                         }
                         Spacer()
-                        Button("Edit") {
-                            draftName = displayName
-                            editingName = true
-                        }
-                        .font(.subheadline.bold())
                     }
                     .padding(.vertical, 4)
                 }

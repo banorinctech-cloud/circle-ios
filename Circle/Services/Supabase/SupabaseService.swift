@@ -525,6 +525,15 @@ final class SupabaseService: ObservableObject {
         await realtime.unsubscribe(sub)
     }
 
+    /// Changes a circle's invite policy and syncs it. Owner-only by UI gating.
+    func setInvitePolicy(_ policy: String, for circle: CircleGroup) async {
+        circle.invitePolicy = policy
+        if let container {
+            try? container.mainContext.save()
+        }
+        await syncCircle(circle)
+    }
+
     // MARK: - manual sync
 
     /// Full convergence pass, also wired to pull-to-refresh: re-pulls
