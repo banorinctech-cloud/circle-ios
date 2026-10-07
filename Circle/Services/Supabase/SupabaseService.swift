@@ -232,13 +232,10 @@ final class SupabaseService: ObservableObject {
             await realtime.updateToken()
             await pullMyCircles()
             await removeDemoCircles()
-            await pullMyEvents()
-            await fetchMemberAvatars()
-            await refreshLiveSubscriptions()
-            // Converge any pre-existing duplicate member rows, pushing the
-            // merge to the server when something actually changed. Also
-            // heals circles created by older builds that never linked the
-            // creator as a member (their joins were invisible to them).
+            // Heal memberships BEFORE pulling events: the event pull is
+            // membership-based, so orphaned circles must be repaired first.
+            // Converges duplicate member rows too, pushing the merge to the
+            // server when something actually changed.
             if let container {
                 let ctx = container.mainContext
                 if let circles = try? ctx.fetch(FetchDescriptor<CircleGroup>()) {
@@ -250,9 +247,11 @@ final class SupabaseService: ObservableObject {
                             await syncCircle(circle)
                         }
                     }
-                    await refreshLiveSubscriptions()
                 }
             }
+            await pullMyEvents()
+            await fetchMemberAvatars()
+            await refreshLiveSubscriptions()
         } catch {
             // Offline or backend hiccup: the app keeps working local-only.
             syncEnabled = false
@@ -434,12 +433,24 @@ final class SupabaseService: ObservableObject {
     /// that no longer exist locally.
     func syncCircle(_ circle: CircleGroup) async {
         guard syncEnabled, let container else { return }
+        let ctx = container.mainContext
         let me = await auth.userId
         do {
             let circleDTO = CircleDTO(id: circle.id, name: circle.name, detail: circle.detail,
                                       color_hex: circle.colorHex, created_by: me)
             let _: CircleDTO = try await client.upsert("circles", circleDTO)
-            await dedupeMembers(of: circle, in: container.mainContext)
+            // Merge first: pull remote members into the local list BEFORE
+            // pushing. A stale local list must never delete legitimate
+            // remote members (e.g. people who joined via invite link while
+            // this device's filter didn't cover the circle).
+            let remote: [CircleMemberDTO]? = try await client.get(
+                "circle_members",
+                query: ["circle_id": "eq.\(circle.id.uuidString)"])
+            for dto in remote ?? [] {
+                await upsertLocalMember(dto, in: ctx, circle: circle)
+            }
+            try? ctx.save()
+            await dedupeMembers(of: circle, in: ctx)
             for member in circle.members {
                 member.handle = cleanHandle(member.handle)
                 let dto = CircleMemberDTO(id: member.id, circle_id: circle.id,
@@ -447,9 +458,8 @@ final class SupabaseService: ObservableObject {
                                           handle: member.handle, role: "member")
                 let _: CircleMemberDTO = try await client.upsert("circle_members", dto)
             }
-            let remote: [CircleMemberDTO]? = try await client.get(
-                "circle_members",
-                query: ["circle_id": "eq.\(circle.id.uuidString)"])
+            // Delete-missing is only safe now that local is complete:
+            // anything remote-but-not-local was deliberately removed here.
             let localIDs = Set(circle.members.map { $0.id })
             for row in remote ?? [] where !localIDs.contains(row.id) {
                 try? await client.delete("circle_members",
@@ -479,7 +489,7 @@ final class SupabaseService: ObservableObject {
     /// Upserts the event plus its invites and RSVPs, deleting remote rows
     /// that no longer exist locally.
     func syncEvent(_ event: Event) async {
-        guard syncEnabled else { return }
+        guard syncEnabled, let container else { return }
         let me = await auth.userId
         do {
             let dto = EventDTO(
@@ -492,6 +502,21 @@ final class SupabaseService: ObservableObject {
                 recurrence: event.recurrence.rawValue, created_by: me)
             let _: EventDTO = try await client.upsert("events", dto)
             await dedupeRSVPs(of: event)
+            // Merge remote invites/RSVPs into local first — a stale local
+            // list must never delete rows created by other members.
+            let eid = event.id.uuidString
+            if let remoteInvites: [EventInviteDTO] = try? await client.get(
+                "event_invites", query: ["event_id": "eq.\(eid)"]) {
+                let ctx = container.mainContext
+                for row in remoteInvites { upsertLocalInvite(row, in: ctx) }
+                try? ctx.save()
+            }
+            if let remoteRSVPs: [RSVPDTO] = try? await client.get(
+                "rsvps", query: ["event_id": "eq.\(eid)"]) {
+                let ctx = container.mainContext
+                for row in remoteRSVPs { await upsertLocalRSVP(row, in: ctx) }
+                try? ctx.save()
+            }
             for invite in event.invites {
                 guard let circle = invite.circleGroup else { continue }
                 let dto = EventInviteDTO(id: invite.id, event_id: event.id,
