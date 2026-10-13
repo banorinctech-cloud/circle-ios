@@ -12,6 +12,8 @@ struct EventAlbumView: View {
     @State private var showingPicker = false
     @State private var selectedPhoto: EventPhoto?
     @State private var photoSubscription: SupabaseRealtime.Subscription?
+    @State private var uploadingCount = 0
+    @State private var uploadError: String?
 
     private let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
 
@@ -51,12 +53,23 @@ struct EventAlbumView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showingPicker = true
-                } label: {
-                    Image(systemName: "plus")
+                ZStack {
+                    Button {
+                        showingPicker = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    if uploadingCount > 0 {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
                 }
             }
+        }
+        .alert("Couldn't share photos", isPresented: .constant(uploadError != nil)) {
+            Button("OK") { uploadError = nil }
+        } message: {
+            Text(uploadError ?? "")
         }
         .photosPicker(
             isPresented: $showingPicker,
@@ -84,10 +97,24 @@ struct EventAlbumView: View {
     }
 
     private func addPhotos(from items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
+        uploadingCount += items.count
+        uploadError = nil
         for item in items {
             Task {
-                guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-                await supabase.shareEventPhoto(data, event: event)
+                defer {
+                    uploadingCount -= 1
+                }
+                guard let data = try? await item.loadTransferable(type: Data.self) else {
+                    uploadError = "Couldn't read one of the photos. Try again."
+                    return
+                }
+                // shareEventPhoto returns nil when the upload or metadata
+                // write failed — surface it instead of leaving the user
+                // wondering why the grid never updated.
+                if await supabase.shareEventPhoto(data, event: event) == nil {
+                    uploadError = "Couldn't share a photo. Check your connection and try again."
+                }
             }
         }
     }

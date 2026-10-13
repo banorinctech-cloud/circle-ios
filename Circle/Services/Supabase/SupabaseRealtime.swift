@@ -77,6 +77,8 @@ actor SupabaseRealtime {
     private var reconnectDelay: TimeInterval = 1
     private var shouldReconnect = false
     private var connected = false
+    /// Last join failure per topic (for diagnostics / future debug UI).
+    private var joinErrors: [String: String] = [:]
 
     init(projectURL: URL, anonKey: String, auth: SupabaseAuth) {
         self.projectHost = projectURL.host ?? ""
@@ -229,8 +231,35 @@ actor SupabaseRealtime {
               let env = try? SupabaseJSON.decoder.decode(Envelope.self, from: data) else { return }
         switch env.event {
         case "phx_reply":
-            // Join failures surface here; a real app would surface/log them.
-            break
+            guard let reply = try? SupabaseJSON.decoder.decode(
+                    PhoenixMessage<ReplyPayload>.self, from: data) else { break }
+            if reply.payload.status == "ok" {
+                connected = true
+                reconnectDelay = 1
+                joinErrors.removeValue(forKey: env.topic)
+            } else {
+                // Join failed: RLS denial, table not in the realtime
+                // publication, or malformed filter. Swallowing this left the
+                // app believing it was live while receiving nothing.
+                let reason = reply.payload.response?.reason ?? "join rejected"
+                joinErrors[env.topic] = reason
+                connected = false
+                // One rejoin attempt after a delay covers transient failures.
+                // A persistent failure (e.g. table not in publication) needs
+                // backend attention, not a retry loop.
+                if let entry = subscriptions[env.topic] {
+                    let topic = env.topic
+                    let filter = entry.filter
+                    Task { [weak self] in
+                        try? await Task.sleep(for: .seconds(5))
+                        guard let self else { return }
+                        // Only retry if no newer error replaced this one.
+                        if await self.joinErrors[topic] == reason {
+                            await self.join(topic: topic, change: filter)
+                        }
+                    }
+                }
+            }
         case "postgres_changes":
             guard let change = try? SupabaseJSON.decoder.decode(
                     PhoenixMessage<ChangePayload>.self, from: data),

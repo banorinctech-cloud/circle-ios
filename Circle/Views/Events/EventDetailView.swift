@@ -13,6 +13,7 @@ struct EventDetailView: View {
     @State private var scannedCode: String?
     @State private var guestName = ""
     @State private var showingGuestNamePrompt = false
+    @State private var wrongCodeScanned = false
 
     init(event: Event) {
         self.event = event
@@ -149,8 +150,7 @@ struct EventDetailView: View {
                 onCancel: { showingScanner = false }
             )
         }
-        .alert("Guest name", isPresented: $showingGuestNamePrompt) {
-            TextField("Name", text: $guestName)
+        .alert("Guest name", isPresented: $showingGuestNamePrompt) {            TextField("Name", text: $guestName)
             Button("Check in") {
                 let name = guestName.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !name.isEmpty else { return }
@@ -165,6 +165,12 @@ struct EventDetailView: View {
         } message: {
             Text("Enter the guest's name to admit them with this QR code.")
         }
+        .alert("Wrong code", isPresented: $wrongCodeScanned) {
+            Button("Try again") { showingScanner = true }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("That QR code isn't for this event. Make sure you're scanning the guest's admission code.")
+        }
         .onAppear {
             viewModel.myName = displayName
             locationService.requestPermission()
@@ -176,7 +182,12 @@ struct EventDetailView: View {
     }
 
     private func handleScannedCode(_ code: String) {
-        guard code == event.admissionCode else { return }
+        // A wrong code used to be a silent dead-end: the scanner dismissed
+        // and the user had no idea why nothing happened.
+        guard code == event.admissionCode else {
+            wrongCodeScanned = true
+            return
+        }
         scannedCode = code
         showingGuestNamePrompt = true
     }

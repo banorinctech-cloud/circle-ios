@@ -8,8 +8,16 @@ struct OnboardingView: View {
     @State private var draft = ""
     @State private var attempted = false
 
+    private var trimmed: String {
+        draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isReservedName: Bool {
+        trimmed.lowercased() == "you"
+    }
+
     private var valid: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !trimmed.isEmpty && !isReservedName
     }
 
     var body: some View {
@@ -32,13 +40,15 @@ struct OnboardingView: View {
                     .autocorrectionDisabled()
                     .padding(.horizontal, 32)
                 if attempted && !valid {
-                    Text("Please enter your name to continue.")
+                    Text(isReservedName
+                         ? "Please use your real name — \"You\" is reserved."
+                         : "Please enter your name to continue.")
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
                 Button {
                     if valid {
-                        displayName = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        displayName = trimmed
                     } else {
                         attempted = true
                     }

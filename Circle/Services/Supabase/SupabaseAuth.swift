@@ -126,10 +126,32 @@ actor SupabaseAuth {
             let grant: TokenResponse = try await authPost(path: "token?grant_type=refresh_token", body: body)
             store(grant, isAnonymous: grant.user.is_anonymous ?? session?.isAnonymous ?? false)
         } catch {
-            // Refresh token rejected (revoked/expired) — drop the session so the
-            // next call signs in fresh instead of retrying a dead token.
-            clearSession()
+            // Only drop the session when the backend explicitly rejects the
+            // refresh token (invalid/expired/revoked). Transport failures
+            // (timeout, no connection, 5xx) must NOT destroy identity — a
+            // network blip would otherwise orphan the device: the next call
+            // signs in as a brand-new userId and every membership-based pull
+            // comes back empty. The existing session is kept so the next
+            // call retries the refresh instead.
+            if isAuthRejection(error) {
+                clearSession()
+            }
             throw error
+        }
+    }
+
+    /// True when the error means the credential itself was rejected,
+    /// as opposed to a transport failure. 400 from the token endpoint
+    /// is invalid_grant (bad/expired refresh token); 401/403 are explicit
+    /// rejections. Everything else (timeouts, 5xx, decode errors) is
+    /// ambiguous and must not destroy the session.
+    private func isAuthRejection(_ error: Error) -> Bool {
+        guard let se = error as? SupabaseError else { return false }
+        switch se {
+        case .http(let status, _):
+            return status == 400 || status == 401 || status == 403
+        case .decoding, .notConfigured:
+            return false
         }
     }
 

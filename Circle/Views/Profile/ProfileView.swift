@@ -12,6 +12,8 @@ struct ProfileView: View {
     @State private var draftName = ""
     @State private var photoItem: PhotosPickerItem?
     @State private var uploadingAvatar = false
+    @State private var avatarError: String?
+    @State private var renameError = false
 
     private var myCircles: [CircleGroup] {
         circles.filter { $0.members.contains(where: \.isMe) }
@@ -92,7 +94,7 @@ struct ProfileView: View {
                     HStack {
                         Text("Version")
                         Spacer()
-                        Text("1.0 (1)")
+                        Text(Bundle.main.versionString)
                             .foregroundStyle(.secondary)
                     }
                     Text("Circle — your people, your events.")
@@ -112,24 +114,52 @@ struct ProfileView: View {
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
                 uploadingAvatar = true
+                avatarError = nil
                 Task {
-                    if let data = try? await item.loadTransferable(type: Data.self) {
-                        await supabase.uploadAvatar(data)
+                    defer {
+                        uploadingAvatar = false
+                        photoItem = nil
+                    }
+                    guard let data = try? await item.loadTransferable(type: Data.self) else {
+                        avatarError = "Couldn't read that photo. Try a different one."
+                        return
+                    }
+                    // uploadAvatar returns nil on failure (bucket missing,
+                    // network error, …) — surface it instead of failing silently.
+                    if await supabase.uploadAvatar(data) == nil {
+                        avatarError = "Couldn't upload your photo. Check your connection and try again."
+                    } else {
                         await supabase.fetchMemberAvatars()
                     }
-                    uploadingAvatar = false
-                    photoItem = nil
                 }
+            }
+            .alert("Photo upload failed", isPresented: .constant(avatarError != nil)) {
+                Button("OK") { avatarError = nil }
+            } message: {
+                Text(avatarError ?? "")
             }
             .alert("Display name", isPresented: $editingName) {
                 TextField("Name", text: $draftName)
                 Button("Save") {
                     let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmed.isEmpty else { return }
+                    let previous = displayName
                     displayName = trimmed
-                    Task { await supabase.updateDisplayName(trimmed) }
+                    Task {
+                        // If the server update fails, the rename only sticks
+                        // locally and check-ins/RSVPs detach on other devices.
+                        if await !supabase.updateDisplayName(trimmed) {
+                            displayName = previous
+                            renameError = true
+                        }
+                    }
                 }
                 Button("Cancel", role: .cancel) {}
+            }
+            .alert("Couldn't save your name", isPresented: $renameError) {
+                Button("OK") {}
+            } message: {
+                Text("Check your connection and try again.")
             }
         }
     }
@@ -155,4 +185,12 @@ private struct StatCell: View {
     ProfileView()
         .modelContainer(PreviewHelper.container())
         .environmentObject(SupabaseService.shared)
+}
+
+private extension Bundle {
+    var versionString: String {
+        let v = infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
+    }
 }

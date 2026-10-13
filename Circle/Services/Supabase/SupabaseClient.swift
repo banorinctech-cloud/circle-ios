@@ -135,9 +135,12 @@ final class SupabaseClient: Sendable {
         }
         guard (200..<300).contains(http.statusCode) else {
             let msg = String(data: data, encoding: .utf8) ?? "request failed"
-            // A 401 here usually means the JWT died between refresh and use;
-            // drop it so the next call signs in fresh.
-            if http.statusCode == 401 { await auth.signOut() }
+            // A 401 MIGHT mean the JWT died, but it can also be transient
+            // (clock skew, backend hiccup). Do NOT sign out here: that wipes
+            // the Keychain and the next sign-in mints a brand-new userId,
+            // orphaning every membership-based pull. Instead surface the error;
+            // the next accessToken() call will attempt refresh(), and only an
+            // explicit auth rejection there clears the session.
             throw SupabaseError.http(status: http.statusCode, message: msg)
         }
         return (data, http)

@@ -252,6 +252,14 @@ final class SupabaseService: ObservableObject {
             await drainPendingInvite()
             return
         }
+        // started and the pending-invite drain must run on EVERY path:
+        // an early return (e.g. auth hiccup leaving userId nil) would
+        // otherwise wedge the invite pipeline — future handleInviteURL calls
+        // keep queueing into pendingInviteID instead of joining.
+        defer {
+            started = true
+            Task { await drainPendingInvite() }
+        }
         myDisplayName = displayName
         do {
             _ = try await auth.accessToken()
@@ -295,8 +303,6 @@ final class SupabaseService: ObservableObject {
             // Offline or backend hiccup: the app keeps working local-only.
             syncEnabled = false
         }
-        started = true
-        await drainPendingInvite()
     }
 
     /// Joins the circle from an invite link that arrived before startup
@@ -576,21 +582,27 @@ final class SupabaseService: ObservableObject {
     /// member rows for the local user, the server profile, and the server
     /// member rows. Without this a rename only changed the local label —
     /// other members kept seeing the old name forever.
-    func updateDisplayName(_ newName: String) async {
+    /// Updates the display name locally and on the server.
+    /// Returns false when the server update failed — callers should revert
+    /// the local change or warn, otherwise this device diverges from others.
+    @discardableResult
+    func updateDisplayName(_ newName: String) async -> Bool {
         myDisplayName = newName
-        guard let container else { return }
+        guard let container else { return true }
         let ctx = container.mainContext
         let mine = (try? ctx.fetch(FetchDescriptor<CircleMember>(
             predicate: #Predicate { $0.isMe }))) ?? []
         for m in mine { m.name = newName }
         try? ctx.save()
-        guard syncEnabled, let me = await auth.userId else { return }
+        guard syncEnabled, let me = await auth.userId else { return true }
         // Preserve the existing avatar: a blind upsert would null it out.
         let existing: [ProfileDTO] = (try? await client.get(
             "profiles", query: ["id": "eq.\(me.uuidString)"])) ?? []
         let avatar = existing.first?.avatar_url ?? myAvatarURL?.absoluteString
         let profile = ProfileDTO(id: me, display_name: newName, avatar_url: avatar)
-        let _: ProfileDTO? = try? await client.upsert("profiles", profile)
+        guard (try? await client.upsert("profiles", profile) as ProfileDTO?) != nil else {
+            return false
+        }
         for m in mine {
             guard let circle = m.circleGroup else { continue }
             let dto = CircleMemberDTO(id: m.id, circle_id: circle.id, user_id: me,
@@ -598,22 +610,27 @@ final class SupabaseService: ObservableObject {
                                       role: "member")
             let _: CircleMemberDTO? = try? await client.upsert("circle_members", dto)
         }
+        return true
     }
 
     // MARK: - chat
 
     /// Posts a message. The caller creates the local SwiftData row with the
     /// returned id first, so the realtime echo dedupes cleanly.
-    func sendChatMessage(id: UUID = UUID(), eventId: UUID, body: String, senderName: String) async -> UUID {
-        guard syncEnabled else { return id }
+    /// Sends a chat message. Returns true on success; false when the send
+    /// failed (offline, backend error) and the message exists only locally.
+    @discardableResult
+    func sendChatMessage(id: UUID = UUID(), eventId: UUID, body: String, senderName: String) async -> Bool {
+        guard syncEnabled else { return false }
         let dto = ChatMessageDTO(id: id, event_id: eventId, user_id: await auth.userId,
                                  sender_name: senderName, body: body)
         do {
             let _: ChatMessageDTO = try await client.insert("chat_messages", dto)
+            return true
         } catch {
             // Offline: stays local-only for now (outbox queue is a later step).
+            return false
         }
-        return id
     }
 
     /// Backfills recent messages, then subscribes to live inserts.
@@ -926,9 +943,16 @@ final class SupabaseService: ObservableObject {
                 joinNotice = "Couldn't find that circle."
                 return
             }
-            let circle = CircleGroup(id: dto.id, name: dto.name,
-                                     detail: dto.detail, colorHex: dto.color_hex)
-            ctx.insert(circle)
+            // Route through upsertLocalCircle so invite_policy and created_by
+            // (owner) are mapped — a manual init here dropped both, leaving
+            // joiners of public circles with the wrong policy and no owner.
+            upsertLocalCircle(dto, in: ctx)
+            guard let circle = try? ctx.fetch(
+                FetchDescriptor<CircleGroup>(predicate: #Predicate { $0.id == cid })
+            ).first else {
+                joinNotice = "Couldn't join that circle. Check your connection and try again."
+                return
+            }
             let members: [CircleMemberDTO] = try await client.get(
                 "circle_members", query: ["circle_id": "eq.\(id.uuidString)"])
             for m in members { await upsertLocalMember(m, in: ctx, circle: circle) }

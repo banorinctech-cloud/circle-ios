@@ -9,6 +9,7 @@ struct EventChatView: View {
     @EnvironmentObject private var supabase: SupabaseService
     @AppStorage("circle.displayName") private var displayName = "You"
     @State private var draft = ""
+    @State private var failedSends: Set<UUID> = []
 
     init(event: Event) {
         self.event = event
@@ -33,8 +34,11 @@ struct EventChatView: View {
                             )
                         } else {
                             ForEach(messages) { message in
-                                MessageBubble(message: message)
-                                    .id(message.id)
+                                MessageBubble(message: message,
+                                              failed: failedSends.contains(message.id)) {
+                                    retry(message)
+                                }
+                                .id(message.id)
                             }
                         }
                     }
@@ -80,12 +84,30 @@ struct EventChatView: View {
         event.messages.append(message)
         try? modelContext.save()
         draft = ""
-        Task { await supabase.sendChatMessage(id: id, eventId: event.id, body: body, senderName: displayName) }
+        Task {
+            // Track the send: on failure the bubble shows "Not delivered"
+            // with tap-to-retry instead of silently diverging.
+            if await !supabase.sendChatMessage(id: id, eventId: event.id, body: body, senderName: displayName) {
+                failedSends.insert(id)
+            }
+        }
+    }
+
+    private func retry(_ message: ChatMessage) {
+        failedSends.remove(message.id)
+        Task {
+            if await !supabase.sendChatMessage(id: message.id, eventId: event.id,
+                                              body: message.body, senderName: message.senderName) {
+                failedSends.insert(message.id)
+            }
+        }
     }
 }
 
 private struct MessageBubble: View {
     let message: ChatMessage
+    var failed: Bool = false
+    var onRetry: () -> Void = {}
 
     var body: some View {
         HStack {
@@ -102,9 +124,16 @@ private struct MessageBubble: View {
                     .background(message.isMe ? Color.accentColor : Color(.secondarySystemBackground))
                     .foregroundStyle(message.isMe ? .white : .primary)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
-                Text(message.sentAt, style: .time)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text(message.sentAt, style: .time)
+                    if failed {
+                        Button("Not delivered — tap to retry", action: onRetry)
+                            .font(.caption2)
+                            .foregroundStyle(.red)
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             }
             if !message.isMe { Spacer(minLength: 48) }
         }
