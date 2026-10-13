@@ -51,10 +51,10 @@ actor SupabaseRealtime {
         var event: String
         var ref: String?
     }
-    private struct ReplyPayload: Decodable {
+    private struct ReplyPayload: Codable {
         var status: String
         var response: ReplyResponse?
-        struct ReplyResponse: Decodable { var reason: String? }
+        struct ReplyResponse: Codable { var reason: String? }
     }
     private struct ChangePayload: Codable {
         var data: ChangeData
