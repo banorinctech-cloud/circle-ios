@@ -165,12 +165,7 @@ struct EventDetailView: View {
         } message: {
             Text("Enter the guest's name to admit them with this QR code.")
         }
-        .alert("Wrong code", isPresented: $wrongCodeScanned) {
-            Button("Try again") { showingScanner = true }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("That QR code isn't for this event. Make sure you're scanning the guest's admission code.")
-        }
+        .modifier(WrongCodeAlert(isPresented: $wrongCodeScanned, onRetry: { showingScanner = true }))
         .onAppear {
             viewModel.myName = displayName
             locationService.requestPermission()
@@ -256,4 +251,20 @@ private struct GuestRow: View {
     }
     .modelContainer(container)
     .environmentObject(MainActor.assumeIsolated { SupabaseService.shared })
+}
+
+/// Wrong-QR-code alert, extracted as a ViewModifier so the EventDetailView
+/// body stays within the type checker's limits.
+private struct WrongCodeAlert: ViewModifier {
+    @Binding var isPresented: Bool
+    var onRetry: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("Wrong code", isPresented: $isPresented) {
+            Button("Try again", action: onRetry)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("That QR code isn't for this event. Make sure you're scanning the guest's admission code.")
+        }
+    }
 }
