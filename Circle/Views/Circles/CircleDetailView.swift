@@ -65,21 +65,7 @@ struct CircleDetailView: View {
     var body: some View {
         List {
             if isOwner {
-                Section("Who can invite") {
-                    Picker("Invites", selection: Binding(
-                        get: { circle.invitePolicy },
-                        set: { Task { await supabase.setInvitePolicy($0, for: circle) } }
-                    )) {
-                        Text("Only me (Private)").tag("private")
-                        Text("Any member (Public)").tag("public")
-                    }
-                    .pickerStyle(.segmented)
-                    Text(circle.invitePolicy == "private"
-                         ? "Only you can invite people to this circle."
-                         : "Anyone in the circle can invite new people.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                InvitePolicySection(circle: circle)
             }
 
             Section {
@@ -288,5 +274,34 @@ struct CircleDetailView: View {
         try? modelContext.save()
         pendingRemoval = nil
         Task { await supabase.syncCircle(circle) }
+    }
+}
+
+/// "Who can invite" picker, extracted so CircleDetailView's body stays
+/// within the type checker's limits.
+private struct InvitePolicySection: View {
+    let circle: CircleGroup
+    @EnvironmentObject private var supabase: SupabaseService
+
+    var body: some View {
+        Section("Who can invite") {
+            Picker("Invites", selection: policyBinding) {
+                Text("Only me (Private)").tag("private")
+                Text("Any member (Public)").tag("public")
+            }
+            .pickerStyle(.segmented)
+            Text(circle.invitePolicy == "private"
+                 ? "Only you can invite people to this circle."
+                 : "Anyone in the circle can invite new people.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var policyBinding: Binding<String> {
+        Binding(
+            get: { circle.invitePolicy },
+            set: { newValue in Task { await supabase.setInvitePolicy(newValue, for: circle) } }
+        )
     }
 }
