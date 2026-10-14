@@ -351,15 +351,22 @@ final class SupabaseService: ObservableObject {
         let url = try await client.uploadFile(
             bucket: "avatars", path: "\(me.uuidString).jpg",
             data: thumb, contentType: "image/jpeg")
+        // Cache-buster: the file overwrites at the same path, so append a
+        // timestamp query param. Otherwise the URL is identical on every
+        // upload and the UI (plus URL caches) keeps showing the old photo.
+        var comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        comps?.queryItems = [URLQueryItem(name: "t",
+            value: String(Int(Date().timeIntervalSince1970)))]
+        let cacheBusted = comps?.url ?? url
         let profile = ProfileDTO(id: me, display_name: myDisplayName,
-                                 avatar_url: url.absoluteString)
+                                 avatar_url: cacheBusted.absoluteString)
         do {
             let _: ProfileDTO = try await client.upsert("profiles", profile)
         } catch {
             throw SupabaseError.http(status: 0, message: "Upload OK but profile save failed: \(error)")
         }
-        myAvatarURL = url
-        return url
+        myAvatarURL = cacheBusted
+        return cacheBusted
     }
 
     /// Refreshes local member thumbnail URLs from the profiles table.
