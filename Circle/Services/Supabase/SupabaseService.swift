@@ -270,7 +270,11 @@ final class SupabaseService: ObservableObject {
             let currentAvatar = existing.first?.avatar_url
             let profile = ProfileDTO(id: userId, display_name: displayName,
                                      avatar_url: currentAvatar)
-            let _: ProfileDTO = try await client.upsert("profiles", profile)
+            // Profile upsert must not kill sync: if it fails (RLS, network),
+            // the app should still work. Log and continue.
+            if (try? await client.upsert("profiles", profile) as ProfileDTO?) == nil {
+                print("[SupabaseService] profile upsert failed; continuing with sync enabled")
+            }
             if let urlString = profile.avatar_url, let url = URL(string: urlString) {
                 myAvatarURL = url
             }
