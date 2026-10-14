@@ -333,22 +333,29 @@ final class SupabaseService: ObservableObject {
 
     /// Uploads a profile photo thumbnail for the local user and records its
     /// URL on the profiles row. Returns the public URL on success.
-    @discardableResult
-    func uploadAvatar(_ imageData: Data) async -> URL? {
-        guard syncEnabled, let me = await auth.userId else { return nil }
-        guard let thumb = thumbnailJPEG(imageData) else { return nil }
-        do {
-            let url = try await client.uploadFile(
-                bucket: "avatars", path: "\(me.uuidString).jpg",
-                data: thumb, contentType: "image/jpeg")
-            let profile = ProfileDTO(id: me, display_name: myDisplayName,
-                                     avatar_url: url.absoluteString)
-            let _: ProfileDTO = try await client.upsert("profiles", profile)
-            myAvatarURL = url
-            return url
-        } catch {
-            return nil
+    /// Throws a descriptive error on failure (surfaced in the UI for debugging).
+    func uploadAvatar(_ imageData: Data) async throws -> URL {
+        guard syncEnabled else {
+            throw SupabaseError.http(status: 0, message: "Sync is disabled (offline or startup failed)")
         }
+        guard let me = await auth.userId else {
+            throw SupabaseError.http(status: 0, message: "No signed-in user (auth.userId is nil)")
+        }
+        guard let thumb = thumbnailJPEG(imageData) else {
+            throw SupabaseError.http(status: 0, message: "Could not decode image data (\(imageData.count) bytes)")
+        }
+        let url = try await client.uploadFile(
+            bucket: "avatars", path: "\(me.uuidString).jpg",
+            data: thumb, contentType: "image/jpeg")
+        let profile = ProfileDTO(id: me, display_name: myDisplayName,
+                                 avatar_url: url.absoluteString)
+        do {
+            let _: ProfileDTO = try await client.upsert("profiles", profile)
+        } catch {
+            throw SupabaseError.http(status: 0, message: "Upload OK but profile save failed: \(error)")
+        }
+        myAvatarURL = url
+        return url
     }
 
     /// Refreshes local member thumbnail URLs from the profiles table.

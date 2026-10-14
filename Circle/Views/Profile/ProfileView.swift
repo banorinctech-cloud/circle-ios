@@ -124,12 +124,13 @@ struct ProfileView: View {
                         avatarError = "Couldn't read that photo. Try a different one."
                         return
                     }
-                    // uploadAvatar returns nil on failure (bucket missing,
-                    // network error, …) — surface it instead of failing silently.
-                    if await supabase.uploadAvatar(data) == nil {
-                        avatarError = "Couldn't upload your photo. Check your connection and try again."
-                    } else {
+                    // uploadAvatar throws a descriptive error — surface it directly
+                    // so we can see exactly which step fails.
+                    do {
+                        _ = try await supabase.uploadAvatar(data)
                         await supabase.fetchMemberAvatars()
+                    } catch {
+                        avatarError = "Upload failed: \(error)"
                     }
                 }
             }
