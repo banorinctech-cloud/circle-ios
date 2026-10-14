@@ -95,7 +95,14 @@ actor SupabaseAuth {
         guard SupabaseConfig.isConfigured else { throw SupabaseError.notConfigured }
         if let s = session, !s.needsRefresh() { return s.accessToken }
         if session != nil {
-            try await refresh()
+            do {
+                try await refresh()
+            } catch {
+                // Refresh failed (dead token, revoked, etc.) — fall back to a
+                // fresh anonymous sign-in instead of leaving the app in a
+                // broken state with no valid token.
+                try await signInAnonymously()
+            }
         } else {
             try await signInAnonymously()
         }
