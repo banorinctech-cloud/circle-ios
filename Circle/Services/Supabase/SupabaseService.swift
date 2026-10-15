@@ -74,6 +74,46 @@ struct EventPhotoDTO: Codable {
     }
 }
 
+struct ExpenseDTO: Codable {
+    var id: UUID
+    var event_id: UUID
+    var title: String
+    var amount: Double
+    var paid_by: String
+    var note: String
+    var paid_at: Date?
+
+    init(
+        id: UUID = UUID(),
+        event_id: UUID,
+        title: String,
+        amount: Double,
+        paid_by: String,
+        note: String = "",
+        paid_at: Date? = nil
+    ) {
+        self.id = id
+        self.event_id = event_id
+        self.title = title
+        self.amount = amount
+        self.paid_by = paid_by
+        self.note = note
+        self.paid_at = paid_at
+    }
+
+    init?(record: [String: AnyJSON]) {
+        guard let id = record["id"]?.uuidValue,
+              let event_id = record["event_id"]?.uuidValue,
+              let title = record["title"]?.stringValue,
+              let amount = record["amount"]?.doubleValue,
+              let paid_by = record["paid_by"]?.stringValue else { return nil }
+        self.id = id; self.event_id = event_id; self.title = title
+        self.amount = amount; self.paid_by = paid_by
+        self.note = record["note"]?.stringValue ?? ""
+        self.paid_at = record["paid_at"]?.dateValue
+    }
+}
+
 /// Universal-link configuration for invite links.
 /// The domain must serve `/.well-known/apple-app-site-association` and be
 /// added to the app's Associated Domains entitlement before https invites
@@ -586,6 +626,119 @@ final class SupabaseService: ObservableObject {
         }
         ctx.delete(photo)
         try? ctx.save()
+    }
+
+    // MARK: - expenses (shared cost split)
+
+    /// Pushes a local expense to the server (upsert by id).
+    func pushExpense(_ expense: Expense) async {
+        guard syncEnabled, let event = expense.event else { return }
+        let dto = ExpenseDTO(id: expense.id, event_id: event.id,
+                             title: expense.title, amount: expense.amount,
+                             paid_by: expense.paidBy, note: expense.note,
+                             paid_at: expense.paidAt)
+        let _: ExpenseDTO? = try? await client.upsert("expenses", dto)
+    }
+
+    /// Deletes an expense on the server, then locally.
+    func deleteExpense(_ expense: Expense) async {
+        guard let container else { return }
+        if syncEnabled {
+            try? await client.delete("expenses",
+                                     matching: ["id": "eq.\(expense.id.uuidString)"])
+        }
+        container.mainContext.delete(expense)
+        try? container.mainContext.save()
+    }
+
+    /// Pulls the shared expenses for an event, merging rows into SwiftData.
+    func pullExpenses(eventId: UUID) async {
+        guard syncEnabled, let container else { return }
+        let ctx = container.mainContext
+        let eid = eventId.uuidString
+        guard let dtos: [ExpenseDTO] = try? await client.get(
+            "expenses", query: ["event_id": "eq.\(eid)", "order": "paid_at.asc"]
+        ) else { return }
+        let eiv = eventId
+        guard let event = try? ctx.fetch(
+            FetchDescriptor<Event>(predicate: #Predicate { $0.id == eiv })).first
+        else { return }
+        for dto in dtos {
+            let xid = dto.id
+            if let existing = try? ctx.fetch(
+                FetchDescriptor<Expense>(predicate: #Predicate { $0.id == xid })
+            ).first {
+                existing.title = dto.title
+                existing.amount = dto.amount
+                existing.paidBy = dto.paid_by
+                existing.note = dto.note
+                if let paidAt = dto.paid_at { existing.paidAt = paidAt }
+                continue
+            }
+            let expense = Expense(id: dto.id, title: dto.title,
+                                  amount: dto.amount, paidBy: dto.paid_by,
+                                  note: dto.note, paidAt: dto.paid_at ?? Date(),
+                                  event: event)
+            ctx.insert(expense)
+            event.expenses.append(expense)
+        }
+        try? ctx.save()
+    }
+
+    /// Subscribes to expense changes for an event. Cancel when leaving the view.
+    func subscribeExpenses(eventId: UUID) async -> SupabaseRealtime.Subscription? {
+        guard syncEnabled else { return nil }
+        let filter = "event_id=eq.\(eventId.uuidString)"
+        return await realtime.subscribe(
+            table: "expenses", events: ["INSERT", "UPDATE", "DELETE"], filter: filter
+        ) { [weak self] change in
+            Task { @MainActor in
+                guard let self else { return }
+                switch change.type {
+                case "DELETE":
+                    if let record = change.record,
+                       let id = record["id"]?.uuidValue {
+                        await self.removeLocalExpense(id: id)
+                    }
+                case "INSERT", "UPDATE":
+                    if let record = change.record,
+                       let dto = ExpenseDTO(record: record) {
+                        await self.pullExpenses(eventId: dto.event_id)
+                    }
+                default: break
+                }
+            }
+        }
+    }
+
+    private func removeLocalExpense(id: UUID) async {
+        guard let container else { return }
+        let ctx = container.mainContext
+        let xid = id
+        if let existing = try? ctx.fetch(
+            FetchDescriptor<Expense>(predicate: #Predicate { $0.id == xid })
+        ).first {
+            ctx.delete(existing)
+            try? ctx.save()
+        }
+    }
+
+    // MARK: - push registration
+
+    /// Registers this device's APNs token so the push relay knows where to
+    /// send notifications. Replaces any prior tokens for this user, which
+    /// also handles reinstalls cleanly.
+    func registerDeviceToken(_ token: String) async {
+        guard syncEnabled, let userId = await auth.userId else { return }
+        let uid = userId.uuidString
+        try? await client.delete("device_tokens", matching: ["user_id": "eq.\(uid)"])
+        struct TokenDTO: Codable {
+            var user_id: UUID
+            var device_token: String
+            var platform: String
+        }
+        let dto = TokenDTO(user_id: userId, device_token: token, platform: "ios")
+        let _: TokenDTO? = try? await client.insert("device_tokens", dto)
     }
 
     /// Cancels a realtime subscription (e.g. when leaving the album view).

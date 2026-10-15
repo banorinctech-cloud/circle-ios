@@ -21,6 +21,7 @@
 		E2A2F5886C0518F8708A7CC3 /* CostSplitCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0004DC8ED870FFA349E1621 /* CostSplitCalculator.swift */; };
 		41943E7166542835859732F4 /* LocationCheckInService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 503C1E89680C3BC52FB4EE48 /* LocationCheckInService.swift */; };
 		3D6B62DE5BCB6141AE1C681B /* PreviewHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA008BD6B728821A6DDA82D9 /* PreviewHelper.swift */; };
+		9588C9984D353D7088940B42 /* PushNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FD7E36BD5624EC2A4AC6804 /* PushNotifications.swift */; };
 		DACD9FFC626060F81DE130BB /* QRCodeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F2D6F32DD7D7531BAE36C11 /* QRCodeService.swift */; };
 		FCF75C8732BFF612CAA99667 /* RecapService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A78EBC4BF448A55577029F54 /* RecapService.swift */; };
 		2FC3E62F9F693E31B77E2852 /* SeedData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFEED3186BBFA2D6A36E114B /* SeedData.swift */; };
@@ -73,6 +74,7 @@
 		B0004DC8ED870FFA349E1621 /* CostSplitCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CostSplitCalculator.swift"; sourceTree = "<group>"; };
 		503C1E89680C3BC52FB4EE48 /* LocationCheckInService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LocationCheckInService.swift"; sourceTree = "<group>"; };
 		AA008BD6B728821A6DDA82D9 /* PreviewHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PreviewHelper.swift"; sourceTree = "<group>"; };
+		2FD7E36BD5624EC2A4AC6804 /* PushNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PushNotifications.swift"; sourceTree = "<group>"; };
 		4F2D6F32DD7D7531BAE36C11 /* QRCodeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QRCodeService.swift"; sourceTree = "<group>"; };
 		A78EBC4BF448A55577029F54 /* RecapService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecapService.swift"; sourceTree = "<group>"; };
 		DFEED3186BBFA2D6A36E114B /* SeedData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SeedData.swift"; sourceTree = "<group>"; };
@@ -184,6 +186,7 @@
 				B0004DC8ED870FFA349E1621 /* CostSplitCalculator.swift */,
 				503C1E89680C3BC52FB4EE48 /* LocationCheckInService.swift */,
 				AA008BD6B728821A6DDA82D9 /* PreviewHelper.swift */,
+				2FD7E36BD5624EC2A4AC6804 /* PushNotifications.swift */,
 				4F2D6F32DD7D7531BAE36C11 /* QRCodeService.swift */,
 				A78EBC4BF448A55577029F54 /* RecapService.swift */,
 				DFEED3186BBFA2D6A36E114B /* SeedData.swift */,
@@ -386,6 +389,7 @@
 				E2A2F5886C0518F8708A7CC3 /* CostSplitCalculator.swift in Sources */,
 				41943E7166542835859732F4 /* LocationCheckInService.swift in Sources */,
 				3D6B62DE5BCB6141AE1C681B /* PreviewHelper.swift in Sources */,
+				9588C9984D353D7088940B42 /* PushNotifications.swift in Sources */,
 				DACD9FFC626060F81DE130BB /* QRCodeService.swift in Sources */,
 				FCF75C8732BFF612CAA99667 /* RecapService.swift in Sources */,
 				2FC3E62F9F693E31B77E2852 /* SeedData.swift in Sources */,
@@ -548,6 +552,7 @@
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.banorinc.circle;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				CODE_SIGN_ENTITLEMENTS = "Circle/Circle.entitlements";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -577,6 +582,7 @@
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.banorinc.circle;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				CODE_SIGN_ENTITLEMENTS = "Circle/Circle.entitlements";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";

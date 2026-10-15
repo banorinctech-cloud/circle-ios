@@ -6,8 +6,10 @@ struct CostSplitView: View {
 
     @Query private var expenses: [Expense]
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var supabase: SupabaseService
     @AppStorage("circle.displayName") private var displayName = "You"
     @State private var showingAdd = false
+    @State private var expenseSubscription: SupabaseRealtime.Subscription?
 
     private var participants: [String] {
         CostSplitCalculator.participants(for: event, myName: displayName)
@@ -90,8 +92,7 @@ struct CostSplitView: View {
                         }
                         .swipeActions {
                             Button("Delete", role: .destructive) {
-                                modelContext.delete(expense)
-                                try? modelContext.save()
+                                Task { await supabase.deleteExpense(expense) }
                             }
                         }
                     }
@@ -114,6 +115,16 @@ struct CostSplitView: View {
                 AddExpenseView(event: event)
             }
         }
+        .task {
+            await supabase.pullExpenses(eventId: event.id)
+            expenseSubscription = await supabase.subscribeExpenses(eventId: event.id)
+        }
+        .onDisappear {
+            if let sub = expenseSubscription {
+                Task { await supabase.unsubscribe(sub) }
+                expenseSubscription = nil
+            }
+        }
     }
 
     private var perPerson: Double {
@@ -125,6 +136,7 @@ struct CostSplitView: View {
 private struct AddExpenseView: View {
     let event: Event
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var supabase: SupabaseService
     @Environment(\.dismiss) private var dismiss
     @AppStorage("circle.displayName") private var displayName = "You"
 
@@ -163,6 +175,7 @@ private struct AddExpenseView: View {
         modelContext.insert(expense)
         event.expenses.append(expense)
         try? modelContext.save()
+        Task { await supabase.pushExpense(expense) }
         dismiss()
     }
 }

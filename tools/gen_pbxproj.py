@@ -345,6 +345,7 @@ tgt_base = [
     ('MARKETING_VERSION', '1.0'),
     ('PRODUCT_BUNDLE_IDENTIFIER', 'com.banorinc.circle'),
     ('PRODUCT_NAME', '"$(TARGET_NAME)"'),
+    ('CODE_SIGN_ENTITLEMENTS', '"Circle/Circle.entitlements"'),
     ('SWIFT_EMIT_LOC_STRINGS', 'YES'),
     ('SWIFT_VERSION', '5.0'),
     ('TARGETED_DEVICE_FAMILY', '"1,2"'),

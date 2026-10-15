@@ -1,8 +1,27 @@
 import SwiftData
 import SwiftUI
+import UIKit
+
+/// Forwards APNs lifecycle events to PushNotifications.
+final class CircleAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+    ) {
+        PushNotifications.shared.didRegister(deviceToken: deviceToken)
+    }
+
+    func application(
+        _ application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError error: Error
+    ) {
+        // Push unavailable (e.g. simulator) — not fatal, app works without it.
+    }
+}
 
 @main
 struct CircleApp: App {
+    @UIApplicationDelegateAdaptor(CircleAppDelegate.self) private var appDelegate
     let container: ModelContainer = {
         let schema = Schema([
             CircleGroup.self,
@@ -40,6 +59,7 @@ struct CircleApp: App {
                         .task {
                             supabase.configure(container: container)
                             await supabase.start(displayName: displayName)
+                            PushNotifications.shared.requestAuthorization()
                         }
                 }
             }
