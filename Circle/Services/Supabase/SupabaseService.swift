@@ -83,7 +83,7 @@ enum AppLinks {
     static let domain = "circle.banorinc.com"
 }
 
-struct CircleDTO: Codable {
+struct CircleDTO: Codable, Identifiable {
     var id: UUID
     var name: String
     var detail: String
