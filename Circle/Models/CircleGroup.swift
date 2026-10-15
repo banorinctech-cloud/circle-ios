@@ -13,6 +13,9 @@ final class CircleGroup {
     /// Invite policy: "private" (only the owner can invite) or "public"
     /// (any member can invite).
     var invitePolicy: String = "private"
+    /// Visibility: "private" (invite-only, hidden) or "public" (anyone with
+    /// the link/QR can join). Owner-only change.
+    var visibility: String = "private"
     /// Server-side owner (circles.created_by). Nil for never-synced rows.
     var ownerId: UUID?
 
@@ -26,6 +29,7 @@ final class CircleGroup {
         colorHex: String = "#2B6BA3",
         createdAt: Date = Date(),
         invitePolicy: String = "private",
+        visibility: String = "private",
         ownerId: UUID? = nil
     ) {
         self.id = id
@@ -34,6 +38,7 @@ final class CircleGroup {
         self.colorHex = colorHex
         self.createdAt = createdAt
         self.invitePolicy = invitePolicy
+        self.visibility = visibility
         self.ownerId = ownerId
     }
 }

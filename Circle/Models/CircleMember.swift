@@ -13,6 +13,10 @@ final class CircleMember {
     /// True for the local user's own membership row.
     var isMe: Bool
     var joinedAt: Date
+    /// Role in the circle: "owner", "admin", or "member". Admins can invite
+    /// and remove regular members in private circles; only the owner can
+    /// manage admins, visibility, and deletion.
+    var role: String = "member"
     /// Public URL of the member's profile photo thumbnail, if they set one.
     var avatarURL: String?
     var circleGroup: CircleGroup?
@@ -25,7 +29,8 @@ final class CircleMember {
         isMe: Bool = false,
         joinedAt: Date = Date(),
         avatarURL: String? = nil,
-        circleGroup: CircleGroup? = nil
+        circleGroup: CircleGroup? = nil,
+        role: String = "member"
     ) {
         self.id = id
         self.name = name
@@ -35,5 +40,6 @@ final class CircleMember {
         self.joinedAt = joinedAt
         self.avatarURL = avatarURL
         self.circleGroup = circleGroup
+        self.role = role
     }
 }

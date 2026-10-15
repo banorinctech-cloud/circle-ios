@@ -8,6 +8,22 @@ struct MemberDetailView: View {
     let member: CircleMember
     let circle: CircleGroup
 
+    @EnvironmentObject private var supabase: SupabaseService
+    @State private var savingRole = false
+
+    /// Am I this circle's owner? (Nil ownerId = created on this device.)
+    private var isOwnerViewing: Bool {
+        let myUserId = circle.members.first(where: { $0.isMe })?.userId
+        guard let ownerId = circle.ownerId else { return true }
+        guard let myUserId else { return false }
+        return ownerId == myUserId
+    }
+
+    /// Only the owner can change roles, never on themselves or the owner row.
+    private var canManageRole: Bool {
+        isOwnerViewing && !member.isMe && member.role != "owner"
+    }
+
     @Query private var allRSVPs: [RSVP]
     @Query private var allAttendees: [Attendee]
 
@@ -69,6 +85,25 @@ struct MemberDetailView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                }
+            }
+
+            if canManageRole {
+                Section("Administration") {
+                    Button {
+                        savingRole = true
+                        let newRole = member.role == "admin" ? "member" : "admin"
+                        Task {
+                            await supabase.setMemberRole(newRole, for: member, in: circle)
+                            savingRole = false
+                        }
+                    } label: {
+                        Text(member.role == "admin" ? "Remove admin" : "Make admin")
+                    }
+                    .disabled(savingRole)
+                    Text("Admins can invite people and remove members in private circles. Only you can manage admins.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }

@@ -83,6 +83,8 @@ struct CircleDTO: Codable {
     /// "private" (owner-only invites) or "public" (any member can invite).
     /// Defaults for rows written before the column existed.
     var invite_policy: String = "private"
+    /// "private" (invite-only) or "public" (anyone with the link/QR can join).
+    var visibility: String = "private"
 }
 
 struct CircleMemberDTO: Codable {
@@ -575,6 +577,30 @@ final class SupabaseService: ObservableObject {
         await syncCircle(circle)
     }
 
+    /// Changes a circle's visibility (private/public) and syncs it.
+    /// Owner-only by UI gating.
+    func setVisibility(_ visibility: String, for circle: CircleGroup) async {
+        circle.visibility = visibility
+        if let container {
+            try? container.mainContext.save()
+        }
+        await syncCircle(circle)
+    }
+
+    /// Sets a member's role ("admin" or "member"). Owner-only by UI gating;
+    /// the owner's own role can never be changed here.
+    func setMemberRole(_ role: String, for member: CircleMember, in circle: CircleGroup) async {
+        guard role == "admin" || role == "member" else { return }
+        // Never touch the owner's role.
+        if let ownerId = circle.ownerId, member.userId == ownerId { return }
+        if member.isMe, let me = await auth.userId, circle.ownerId == me { return }
+        member.role = role
+        if let container {
+            try? container.mainContext.save()
+        }
+        await syncCircle(circle)
+    }
+
     // MARK: - manual sync
 
     /// Full convergence pass, also wired to pull-to-refresh: re-pulls
@@ -625,7 +651,7 @@ final class SupabaseService: ObservableObject {
             guard let circle = m.circleGroup else { continue }
             let dto = CircleMemberDTO(id: m.id, circle_id: circle.id, user_id: me,
                                       name: newName, handle: cleanHandle(m.handle),
-                                      role: "member")
+                                      role: m.role)
             let _: CircleMemberDTO? = try? await client.upsert("circle_members", dto)
         }
         return true
@@ -695,7 +721,8 @@ final class SupabaseService: ObservableObject {
             let owner = circle.ownerId ?? me
             let circleDTO = CircleDTO(id: circle.id, name: circle.name, detail: circle.detail,
                                       color_hex: circle.colorHex, created_by: owner,
-                                      invite_policy: circle.invitePolicy)
+                                      invite_policy: circle.invitePolicy,
+                                      visibility: circle.visibility)
             let _: CircleDTO = try await client.upsert("circles", circleDTO)
             // Reflect ownership locally so invite gating works immediately.
             if circle.ownerId == nil { circle.ownerId = owner }
@@ -713,9 +740,16 @@ final class SupabaseService: ObservableObject {
             await dedupeMembers(of: circle, in: ctx)
             for member in circle.members {
                 member.handle = cleanHandle(member.handle)
+                // The owner's row always syncs as owner — a stale local role
+                // must never demote them server-side.
+                var role = member.role
+                if member.userId == owner || (member.isMe && owner == me) {
+                    role = "owner"
+                    member.role = "owner"
+                }
                 let dto = CircleMemberDTO(id: member.id, circle_id: circle.id,
                                           user_id: member.userId, name: member.name,
-                                          handle: member.handle, role: "member")
+                                          handle: member.handle, role: role)
                 let _: CircleMemberDTO = try await client.upsert("circle_members", dto)
             }
             // Delete-missing is only safe now that local is complete:
@@ -1055,8 +1089,13 @@ final class SupabaseService: ObservableObject {
             circle.members.append(mine)
         }
         try? ctx.save()
+        // My row keeps its role: owner when I own this circle, otherwise
+        // whatever the server already assigned (admin/member).
+        var myRole = mine.role
+        if circle.ownerId == nil || circle.ownerId == me { myRole = "owner" }
+        mine.role = myRole
         let dto = CircleMemberDTO(id: mine.id, circle_id: circle.id, user_id: me,
-                                  name: mine.name, handle: mine.handle, role: "member")
+                                  name: mine.name, handle: mine.handle, role: myRole)
         let _: CircleMemberDTO? = try? await client.upsert("circle_members", dto)
     }
 
@@ -1069,11 +1108,13 @@ final class SupabaseService: ObservableObject {
             existing.detail = dto.detail
             existing.colorHex = dto.color_hex
             existing.invitePolicy = dto.invite_policy
+            existing.visibility = dto.visibility
             existing.ownerId = dto.created_by
         } else {
             ctx.insert(CircleGroup(id: dto.id, name: dto.name,
                                    detail: dto.detail, colorHex: dto.color_hex,
                                    invitePolicy: dto.invite_policy,
+                                   visibility: dto.visibility,
                                    ownerId: dto.created_by))
         }
     }
@@ -1087,6 +1128,7 @@ final class SupabaseService: ObservableObject {
             existing.name = dto.name
             existing.handle = cleanHandle(dto.handle)
             existing.userId = dto.user_id
+            existing.role = dto.role
             return
         }
         let target: CircleGroup?
@@ -1107,10 +1149,11 @@ final class SupabaseService: ObservableObject {
             match.name = dto.name
             match.handle = cleanHandle(dto.handle)
             match.userId = uid
+            match.role = dto.role
             return
         }
         let member = CircleMember(id: dto.id, name: dto.name, handle: cleanHandle(dto.handle),
-                                  userId: dto.user_id, circleGroup: target)
+                                  userId: dto.user_id, circleGroup: target, role: dto.role)
         ctx.insert(member)
         target.members.append(member)
     }

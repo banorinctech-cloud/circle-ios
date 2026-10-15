@@ -9,6 +9,7 @@ struct CircleDetailView: View {
     @State private var showingEdit = false
     @State private var showingDeleteConfirm = false
     @State private var showingLeaveConfirm = false
+    @State private var showingInviteQR = false
 
     @Query private var invites: [EventInvite]
     @Query private var allRSVPs: [RSVP]
@@ -55,17 +56,47 @@ struct CircleDetailView: View {
         return ownerId == myUserId
     }
 
-    /// Who may invite: public circles let any member invite; private
-    /// circles restrict invites to the owner.
+    /// Am I an admin of this circle? Owners outrank admins and are not
+    /// counted here.
+    private var isAdmin: Bool {
+        circle.members.first(where: { $0.isMe })?.role == "admin"
+    }
+
+    /// Who may invite: owners and admins always; any member when the
+    /// invite policy is public.
     private var canInvite: Bool {
         guard circle.members.contains(where: { $0.isMe }) else { return false }
-        return circle.invitePolicy == "public" || isOwner
+        return isOwner || isAdmin || circle.invitePolicy == "public"
+    }
+
+    /// Can I remove this member? Owners can remove anyone but themselves;
+    /// admins can remove regular members only.
+    private func canRemove(_ member: CircleMember) -> Bool {
+        guard !member.isMe else { return false }
+        if isOwner { return true }
+        return isAdmin && member.role == "member"
+    }
+
+    private var privacyCaption: String {
+        if circle.visibility == "public" {
+            return "Public · anyone with the link can join"
+        }
+        return circle.invitePolicy == "public"
+            ? "Private · any member can invite"
+            : "Private · owner and admins can invite"
+    }
+
+    /// Badge for privileged roles; nil for regular members.
+    private func roleBadge(for member: CircleMember) -> String? {
+        if member.role == "owner" { return "Owner" }
+        if member.role == "admin" { return "Admin" }
+        return nil
     }
 
     var body: some View {
         List {
             if isOwner {
-                InvitePolicySection(circle: circle)
+                PrivacySection(circle: circle)
             }
 
             Section {
@@ -89,7 +120,7 @@ struct CircleDetailView: View {
                         Text("\(circle.members.count) members")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Text(circle.invitePolicy == "public" ? "Public · any member can invite" : "Private · owner invites only")
+                        Text(privacyCaption)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -112,6 +143,15 @@ struct CircleDetailView: View {
                                 }
                             }
                             Spacer()
+                            if let badge = roleBadge(for: member) {
+                                Text(badge)
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.orange.opacity(0.15))
+                                    .foregroundStyle(.orange)
+                                    .clipShape(Capsule())
+                            }
                             if member.isMe {
                                 Text("You")
                                     .font(.caption.bold())
@@ -131,7 +171,7 @@ struct CircleDetailView: View {
                         }
                     }
                 }
-                .onDelete(perform: isOwner ? deleteMembers : nil)
+                .onDelete(perform: (isOwner || isAdmin) ? deleteMembers : nil)
             }
 
             Section("Events") {
@@ -168,6 +208,11 @@ struct CircleDetailView: View {
                                   preview: SharePreview("Join \(circle.name) on Circle")) {
                             Label("Invite people", systemImage: "person.badge.plus")
                         }
+                        Button {
+                            showingInviteQR = true
+                        } label: {
+                            Label("Show invite QR code", systemImage: "qrcode")
+                        }
                     }
                     if isOwner {
                         Button("Edit circle") { showingEdit = true }
@@ -188,6 +233,9 @@ struct CircleDetailView: View {
             NavigationStack {
                 CircleFormView(circle: circle)
             }
+        }
+        .sheet(isPresented: $showingInviteQR) {
+            CircleInviteQRView(circle: circle)
         }
         .confirmationDialog(
             "Delete this circle?",
@@ -241,8 +289,9 @@ struct CircleDetailView: View {
         let now = Date()
         for index in offsets {
             let member = sortedMembers[index]
-            // Don't let the user remove themselves via swipe.
-            guard !member.isMe else { continue }
+            // Owners remove anyone but themselves; admins remove regular
+            // members only.
+            guard canRemove(member) else { continue }
             let upcomingRSVPs = allRSVPs.filter {
                 $0.guestName == member.name
                     && $0.status == .going
@@ -277,25 +326,44 @@ struct CircleDetailView: View {
     }
 }
 
-/// "Who can invite" picker, extracted so CircleDetailView's body stays
+/// Privacy controls, extracted so CircleDetailView's body stays
 /// within the type checker's limits.
-private struct InvitePolicySection: View {
+private struct PrivacySection: View {
     let circle: CircleGroup
     @EnvironmentObject private var supabase: SupabaseService
 
     var body: some View {
+        Section("Privacy") {
+            Picker("Visibility", selection: visibilityBinding) {
+                Text("Private").tag("private")
+                Text("Public").tag("public")
+            }
+            .pickerStyle(.segmented)
+            Text(circle.visibility == "private"
+                 ? "Invite-only. Only you and your admins can add people."
+                 : "Anyone with the invite link or QR code can join.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
         Section("Who can invite") {
             Picker("Invites", selection: policyBinding) {
-                Text("Only me (Private)").tag("private")
-                Text("Any member (Public)").tag("public")
+                Text("Admins only").tag("private")
+                Text("Any member").tag("public")
             }
             .pickerStyle(.segmented)
             Text(circle.invitePolicy == "private"
-                 ? "Only you can invite people to this circle."
+                 ? "Only you and your admins can invite people to this circle."
                  : "Anyone in the circle can invite new people.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var visibilityBinding: Binding<String> {
+        Binding(
+            get: { circle.visibility },
+            set: { newValue in Task { await supabase.setVisibility(newValue, for: circle) } }
+        )
     }
 
     private var policyBinding: Binding<String> {
