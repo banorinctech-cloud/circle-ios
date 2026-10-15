@@ -7,9 +7,7 @@ struct CircleInviteQRView: View {
     let circle: CircleGroup
     @Environment(\.dismiss) private var dismiss
 
-    private var inviteURL: URL {
-        URL(string: "circle://join/\(circle.id.uuidString)")!
-    }
+    private var inviteURL: URL { circle.inviteURL }
 
     var body: some View {
         NavigationStack {

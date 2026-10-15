@@ -17,6 +17,10 @@ final class CircleMember {
     /// and remove regular members in private circles; only the owner can
     /// manage admins, visibility, and deletion.
     var role: String = "member"
+    /// Who added this member (user id + display name). Nil/empty for
+    /// people who joined via a shared link/QR.
+    var addedByUserId: UUID?
+    var addedByName: String = ""
     /// Public URL of the member's profile photo thumbnail, if they set one.
     var avatarURL: String?
     var circleGroup: CircleGroup?
@@ -30,7 +34,9 @@ final class CircleMember {
         joinedAt: Date = Date(),
         avatarURL: String? = nil,
         circleGroup: CircleGroup? = nil,
-        role: String = "member"
+        role: String = "member",
+        addedByUserId: UUID? = nil,
+        addedByName: String = ""
     ) {
         self.id = id
         self.name = name
@@ -41,5 +47,7 @@ final class CircleMember {
         self.avatarURL = avatarURL
         self.circleGroup = circleGroup
         self.role = role
+        self.addedByUserId = addedByUserId
+        self.addedByName = addedByName
     }
 }

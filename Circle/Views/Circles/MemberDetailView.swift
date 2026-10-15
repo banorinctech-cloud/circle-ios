@@ -10,6 +10,7 @@ struct MemberDetailView: View {
 
     @EnvironmentObject private var supabase: SupabaseService
     @State private var savingRole = false
+    @State private var showingTransferConfirm = false
 
     /// Am I this circle's owner? (Nil ownerId = created on this device.)
     private var isOwnerViewing: Bool {
@@ -22,6 +23,11 @@ struct MemberDetailView: View {
     /// Only the owner can change roles, never on themselves or the owner row.
     private var canManageRole: Bool {
         isOwnerViewing && !member.isMe && member.role != "owner"
+    }
+
+    /// Ownership can only transfer to a linked (real) member.
+    private var canTransferTo: Bool {
+        isOwnerViewing && !member.isMe && member.role != "owner" && member.userId != nil
     }
 
     @Query private var allRSVPs: [RSVP]
@@ -66,6 +72,20 @@ struct MemberDetailView: View {
                         Text("Member of \(circle.name)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        if member.role == "owner" {
+                            Text("Owner")
+                                .font(.caption.bold())
+                                .foregroundStyle(.orange)
+                        } else if member.role == "admin" {
+                            Text("Admin")
+                                .font(.caption.bold())
+                                .foregroundStyle(.orange)
+                        }
+                        if !member.addedByName.isEmpty {
+                            Text("Added by \(member.addedByName)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .padding(.vertical, 4)
@@ -106,6 +126,29 @@ struct MemberDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+
+            if canTransferTo {
+                Section("Ownership") {
+                    Button("Transfer ownership to \(member.name)") {
+                        showingTransferConfirm = true
+                    }
+                    Text("They become the owner; you step down to admin.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .confirmationDialog(
+            "Transfer ownership?",
+            isPresented: $showingTransferConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Transfer to \(member.name)") {
+                Task { await supabase.transferOwnership(to: member, in: circle) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(member.name) will become the owner of \(circle.name). You will become an admin.")
         }
         .navigationTitle(member.name)
         .navigationBarTitleDisplayMode(.inline)

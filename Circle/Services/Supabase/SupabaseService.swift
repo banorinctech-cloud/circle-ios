@@ -74,6 +74,15 @@ struct EventPhotoDTO: Codable {
     }
 }
 
+/// Universal-link configuration for invite links.
+/// The domain must serve `/.well-known/apple-app-site-association` and be
+/// added to the app's Associated Domains entitlement before https invites
+/// activate. Until then the `circle://` scheme carries all invites.
+/// NOTE: placeholder — confirm the real domain before wiring the entitlement.
+enum AppLinks {
+    static let domain = "circle.banorinc.com"
+}
+
 struct CircleDTO: Codable {
     var id: UUID
     var name: String
@@ -85,6 +94,10 @@ struct CircleDTO: Codable {
     var invite_policy: String = "private"
     /// "private" (invite-only) or "public" (anyone with the link/QR can join).
     var visibility: String = "private"
+    /// When true, link/QR joins become approval requests (private circles).
+    var require_approval: Bool = false
+    /// Rotating invite code; nil = classic open link.
+    var invite_code: String? = nil
 }
 
 struct CircleMemberDTO: Codable {
@@ -94,6 +107,18 @@ struct CircleMemberDTO: Codable {
     var name: String
     var handle: String
     var role: String
+    var added_by_user_id: UUID? = nil
+    var added_by_name: String = ""
+}
+
+/// A pending request to join a private circle with approval turned on.
+struct JoinRequestDTO: Codable, Identifiable {
+    var id: UUID
+    var circle_id: UUID
+    var user_id: UUID?
+    var name: String
+    var status: String = "pending"
+    var requested_at: Date = Date()
 }
 
 struct EventDTO: Codable {
@@ -223,7 +248,7 @@ final class SupabaseService: ObservableObject {
     /// Invite-link circle id that arrived before startup finished; drained at
     /// the end of start(). Fixes the cold-start race where tapping a link with
     /// a terminated app silently dropped the join.
-    private var pendingInviteID: UUID?
+    private var pendingInvite: (id: UUID, code: String?)?
     private var chatSubscription: SupabaseRealtime.Subscription?
 
     @Published var syncEnabled = false
@@ -314,9 +339,9 @@ final class SupabaseService: ObservableObject {
     /// Joins the circle from an invite link that arrived before startup
     /// finished. Runs once, at the end of start().
     private func drainPendingInvite() async {
-        guard started, let id = pendingInviteID else { return }
-        pendingInviteID = nil
-        await joinCircle(id: id)
+        guard started, let invite = pendingInvite else { return }
+        pendingInvite = nil
+        await joinCircle(id: invite.id, code: invite.code)
     }
 
     // MARK: - avatars
@@ -601,6 +626,106 @@ final class SupabaseService: ObservableObject {
         await syncCircle(circle)
     }
 
+    /// Toggles join approval for a private circle. Owner-only by UI gating.
+    func setRequireApproval(_ required: Bool, for circle: CircleGroup) async {
+        circle.requireApproval = required
+        if let container {
+            try? container.mainContext.save()
+        }
+        await syncCircle(circle)
+    }
+
+    /// Generates a fresh invite code, killing old QR codes and links.
+    /// Owner-only by UI gating.
+    func rotateInviteCode(for circle: CircleGroup) async {
+        circle.inviteCode = Self.makeInviteCode()
+        if let container {
+            try? container.mainContext.save()
+        }
+        await syncCircle(circle)
+    }
+
+    /// Removes the invite code; links and QR codes work without one again.
+    /// Owner-only by UI gating.
+    func clearInviteCode(for circle: CircleGroup) async {
+        circle.inviteCode = nil
+        if let container {
+            try? container.mainContext.save()
+        }
+        await syncCircle(circle)
+    }
+
+    private static func makeInviteCode() -> String {
+        let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        return String((0..<8).map { _ in chars.randomElement()! })
+    }
+
+    /// Pending join requests for a circle, oldest first.
+    func fetchJoinRequests(for circle: CircleGroup) async -> [JoinRequestDTO] {
+        guard syncEnabled else { return [] }
+        do {
+            let reqs: [JoinRequestDTO] = try await client.get(
+                "circle_join_requests",
+                query: ["circle_id": "eq.\(circle.id.uuidString)",
+                        "status": "eq.pending",
+                        "order": "requested_at.asc"])
+            return reqs
+        } catch {
+            return []
+        }
+    }
+
+    /// Approves a join request: adds the requester as a member attributed
+    /// to the approver, and clears the request. Owner/admin by UI gating.
+    func approveJoinRequest(_ request: JoinRequestDTO, in circle: CircleGroup) async {
+        guard let container else { return }
+        let ctx = container.mainContext
+        let me = await auth.userId
+        do {
+            try await client.delete("circle_join_requests",
+                                    matching: ["id": "eq.\(request.id.uuidString)"])
+            let member = CircleMember(id: UUID(), name: request.name,
+                                      userId: request.user_id,
+                                      circleGroup: circle, role: "member",
+                                      addedByUserId: me, addedByName: myDisplayName)
+            ctx.insert(member)
+            circle.members.append(member)
+            try? ctx.save()
+            await syncCircle(circle)
+            joinNotice = "\(request.name) joined \(circle.name)."
+        } catch {
+            joinNotice = "Couldn't approve that request. Check your connection and try again."
+        }
+    }
+
+    /// Declines a join request. Owner/admin by UI gating.
+    func declineJoinRequest(_ request: JoinRequestDTO) async {
+        do {
+            try await client.delete("circle_join_requests",
+                                    matching: ["id": "eq.\(request.id.uuidString)"])
+        } catch {
+            joinNotice = "Couldn't decline that request. Check your connection and try again."
+        }
+    }
+
+    /// Transfers ownership to another linked member. The previous owner
+    /// steps down to admin. Owner-only by UI gating.
+    func transferOwnership(to member: CircleMember, in circle: CircleGroup) async {
+        guard let newOwnerId = member.userId else { return }
+        let me = await auth.userId
+        guard circle.ownerId == me, newOwnerId != me else { return }
+        circle.ownerId = newOwnerId
+        member.role = "owner"
+        if let mine = circle.members.first(where: { $0.isMe }) {
+            mine.role = "admin"
+        }
+        if let container {
+            try? container.mainContext.save()
+        }
+        await syncCircle(circle)
+        joinNotice = "\(member.name) is now the owner of \(circle.name)."
+    }
+
     // MARK: - manual sync
 
     /// Full convergence pass, also wired to pull-to-refresh: re-pulls
@@ -651,7 +776,9 @@ final class SupabaseService: ObservableObject {
             guard let circle = m.circleGroup else { continue }
             let dto = CircleMemberDTO(id: m.id, circle_id: circle.id, user_id: me,
                                       name: newName, handle: cleanHandle(m.handle),
-                                      role: m.role)
+                                      role: m.role,
+                                      added_by_user_id: m.addedByUserId,
+                                      added_by_name: m.addedByName)
             let _: CircleMemberDTO? = try? await client.upsert("circle_members", dto)
         }
         return true
@@ -722,7 +849,9 @@ final class SupabaseService: ObservableObject {
             let circleDTO = CircleDTO(id: circle.id, name: circle.name, detail: circle.detail,
                                       color_hex: circle.colorHex, created_by: owner,
                                       invite_policy: circle.invitePolicy,
-                                      visibility: circle.visibility)
+                                      visibility: circle.visibility,
+                                      require_approval: circle.requireApproval,
+                                      invite_code: circle.inviteCode)
             let _: CircleDTO = try await client.upsert("circles", circleDTO)
             // Reflect ownership locally so invite gating works immediately.
             if circle.ownerId == nil { circle.ownerId = owner }
@@ -749,7 +878,9 @@ final class SupabaseService: ObservableObject {
                 }
                 let dto = CircleMemberDTO(id: member.id, circle_id: circle.id,
                                           user_id: member.userId, name: member.name,
-                                          handle: member.handle, role: role)
+                                          handle: member.handle, role: role,
+                                          added_by_user_id: member.addedByUserId,
+                                          added_by_name: member.addedByName)
                 let _: CircleMemberDTO = try await client.upsert("circle_members", dto)
             }
             // Delete-missing is only safe now that local is complete:
@@ -958,23 +1089,35 @@ final class SupabaseService: ObservableObject {
         }
     }
 
-    /// Handles a `circle://join/<circle-id>` invite link.
+    /// Handles invite links in both forms:
+    /// - `circle://join/<circle-id>?code=…` (app scheme)
+    /// - `https://<AppLinks.domain>/join/<circle-id>?code=…` (universal link;
+    ///   dormant until the domain serves the apple-app-site-association file)
     func handleInviteURL(_ url: URL) async {
-        guard url.scheme == "circle", url.host == "join",
-              let idString = url.pathComponents.dropFirst().first,
-              let id = UUID(uuidString: idString)
-        else { return }
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let code = components?.queryItems?.first(where: { $0.name == "code" })?.value
+        let id: UUID?
+        if url.scheme == "circle", url.host == "join" {
+            id = url.pathComponents.dropFirst().first.flatMap(UUID.init(uuidString:))
+        } else if url.scheme == "https", url.host == AppLinks.domain,
+                  url.pathComponents.dropFirst().first == "join" {
+            id = url.pathComponents.dropFirst(2).first.flatMap(UUID.init(uuidString:))
+        } else {
+            return
+        }
+        guard let id else { return }
         if started {
-            await joinCircle(id: id)
+            await joinCircle(id: id, code: code)
         } else {
             // App was cold-launched from the link: wait for start() to drain it.
-            pendingInviteID = id
+            pendingInvite = (id: id, code: code)
         }
     }
 
-    /// Joins a circle via invite: fetches the circle and roster, stores them
-    /// locally, and links my profile as a member.
-    func joinCircle(id: UUID) async {
+    /// Joins a circle via invite: validates the invite code, routes private
+    /// circles with approval on to a join request, and otherwise fetches the
+    /// circle and roster, stores them locally, and links my profile.
+    func joinCircle(id: UUID, code: String? = nil) async {
         guard syncEnabled, let container else {
             joinNotice = "Still connecting — reopen the invite link in a moment."
             return
@@ -993,6 +1136,17 @@ final class SupabaseService: ObservableObject {
                 "circles", query: ["id": "eq.\(id.uuidString)"])
             guard let dto = circles.first else {
                 joinNotice = "Couldn't find that circle."
+                return
+            }
+            // Invite-code gate: when the circle has a code, the link must
+            // carry it — rotated codes kill old QR codes and links.
+            if let required = dto.invite_code, !required.isEmpty, code != required {
+                joinNotice = "This invite link has expired. Ask the owner for a fresh one."
+                return
+            }
+            // Approval gate: private circles with approval on take requests.
+            if dto.visibility == "private" && dto.require_approval {
+                await requestToJoin(circleDTO: dto)
                 return
             }
             // Route through upsertLocalCircle so invite_policy and created_by
@@ -1018,6 +1172,43 @@ final class SupabaseService: ObservableObject {
             await fetchMemberAvatars()
         } catch {
             joinNotice = "Couldn't join that circle. Check your connection and try again."
+        }
+    }
+
+    /// All public circles, for the Discover list.
+    func publicCircles() async -> [CircleDTO] {
+        guard syncEnabled else { return [] }
+        do {
+            let dtos: [CircleDTO] = try await client.get(
+                "circles",
+                query: ["visibility": "eq.public", "order": "name.asc"])
+            return dtos
+        } catch {
+            return []
+        }
+    }
+
+    /// Files a join request for a private circle with approval turned on.
+    private func requestToJoin(circleDTO dto: CircleDTO) async {
+        guard let me = await auth.userId else {
+            joinNotice = "Couldn't send the request. Check your connection and try again."
+            return
+        }
+        do {
+            let existing: [JoinRequestDTO] = try await client.get(
+                "circle_join_requests",
+                query: ["circle_id": "eq.\(dto.id.uuidString)",
+                        "user_id": "eq.\(me.uuidString)",
+                        "status": "eq.pending"])
+            if existing.isEmpty {
+                let req = JoinRequestDTO(id: UUID(), circle_id: dto.id, user_id: me,
+                                         name: myDisplayName, status: "pending",
+                                         requested_at: Date())
+                let _: JoinRequestDTO = try await client.upsert("circle_join_requests", req)
+            }
+            joinNotice = "Request sent — the owner of \(dto.name) will approve it soon."
+        } catch {
+            joinNotice = "Couldn't send the request. Check your connection and try again."
         }
     }
 
@@ -1095,7 +1286,9 @@ final class SupabaseService: ObservableObject {
         if circle.ownerId == nil || circle.ownerId == me { myRole = "owner" }
         mine.role = myRole
         let dto = CircleMemberDTO(id: mine.id, circle_id: circle.id, user_id: me,
-                                  name: mine.name, handle: mine.handle, role: myRole)
+                                  name: mine.name, handle: mine.handle, role: myRole,
+                                  added_by_user_id: mine.addedByUserId,
+                                  added_by_name: mine.addedByName)
         let _: CircleMemberDTO? = try? await client.upsert("circle_members", dto)
     }
 
@@ -1109,12 +1302,16 @@ final class SupabaseService: ObservableObject {
             existing.colorHex = dto.color_hex
             existing.invitePolicy = dto.invite_policy
             existing.visibility = dto.visibility
+            existing.requireApproval = dto.require_approval
+            existing.inviteCode = dto.invite_code
             existing.ownerId = dto.created_by
         } else {
             ctx.insert(CircleGroup(id: dto.id, name: dto.name,
                                    detail: dto.detail, colorHex: dto.color_hex,
                                    invitePolicy: dto.invite_policy,
                                    visibility: dto.visibility,
+                                   requireApproval: dto.require_approval,
+                                   inviteCode: dto.invite_code,
                                    ownerId: dto.created_by))
         }
     }
@@ -1129,6 +1326,8 @@ final class SupabaseService: ObservableObject {
             existing.handle = cleanHandle(dto.handle)
             existing.userId = dto.user_id
             existing.role = dto.role
+            existing.addedByUserId = dto.added_by_user_id
+            existing.addedByName = dto.added_by_name
             return
         }
         let target: CircleGroup?
@@ -1150,10 +1349,14 @@ final class SupabaseService: ObservableObject {
             match.handle = cleanHandle(dto.handle)
             match.userId = uid
             match.role = dto.role
+            match.addedByUserId = dto.added_by_user_id
+            match.addedByName = dto.added_by_name
             return
         }
         let member = CircleMember(id: dto.id, name: dto.name, handle: cleanHandle(dto.handle),
-                                  userId: dto.user_id, circleGroup: target, role: dto.role)
+                                  userId: dto.user_id, circleGroup: target, role: dto.role,
+                                  addedByUserId: dto.added_by_user_id,
+                                  addedByName: dto.added_by_name)
         ctx.insert(member)
         target.members.append(member)
     }

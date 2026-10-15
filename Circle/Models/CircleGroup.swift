@@ -16,6 +16,22 @@ final class CircleGroup {
     /// Visibility: "private" (invite-only, hidden) or "public" (anyone with
     /// the link/QR can join). Owner-only change.
     var visibility: String = "private"
+    /// When true (private circles only), link/QR joins become requests
+    /// that an owner or admin must approve.
+    var requireApproval: Bool = false
+    /// Rotating invite code. When set, the invite link/QR must carry it;
+    /// rotating it kills old QR codes and links. Nil = classic open link.
+    var inviteCode: String? = nil
+
+    /// The shareable invite link for this circle. Encodes the current
+    /// invite code when one is set.
+    var inviteURL: URL {
+        var s = "circle://join/\(id.uuidString)"
+        if let code = inviteCode, !code.isEmpty {
+            s += "?code=\(code)"
+        }
+        return URL(string: s)!
+    }
     /// Server-side owner (circles.created_by). Nil for never-synced rows.
     var ownerId: UUID?
 
@@ -30,6 +46,8 @@ final class CircleGroup {
         createdAt: Date = Date(),
         invitePolicy: String = "private",
         visibility: String = "private",
+        requireApproval: Bool = false,
+        inviteCode: String? = nil,
         ownerId: UUID? = nil
     ) {
         self.id = id
@@ -39,6 +57,8 @@ final class CircleGroup {
         self.createdAt = createdAt
         self.invitePolicy = invitePolicy
         self.visibility = visibility
+        self.requireApproval = requireApproval
+        self.inviteCode = inviteCode
         self.ownerId = ownerId
     }
 }

@@ -38,9 +38,13 @@ struct CircleDetailView: View {
 
     /// The invite link: opening it on another device joins this circle and
     /// links the joiner's profile as a member.
-    private var inviteURL: URL {
-        URL(string: "circle://join/\(circle.id.uuidString)")!
-    }
+    private var inviteURL: URL { circle.inviteURL }
+
+    @State private var joinRequests: [JoinRequestDTO] = []
+    @State private var showingTransferFirstAlert = false
+
+    /// Owners and admins act on join requests.
+    private var canReviewRequests: Bool { isOwner || isAdmin }
 
     /// My linked user id, if this device has joined the circle.
     private var myUserId: UUID? {
@@ -128,6 +132,36 @@ struct CircleDetailView: View {
                 .padding(.vertical, 4)
             }
 
+            if canReviewRequests && !joinRequests.isEmpty {
+                Section("Join requests") {
+                    ForEach(joinRequests) { request in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(request.name)
+                                Text(request.requested_at, style: .date)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Decline") {
+                                Task {
+                                    await supabase.declineJoinRequest(request)
+                                    joinRequests.removeAll { $0.id == request.id }
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            Button("Approve") {
+                                Task {
+                                    await supabase.approveJoinRequest(request, in: circle)
+                                    joinRequests.removeAll { $0.id == request.id }
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
+            }
+
             Section("Members") {
                 ForEach(sortedMembers) { member in
                     NavigationLink(value: member) {
@@ -197,6 +231,16 @@ struct CircleDetailView: View {
         }
         .navigationTitle(circle.name)
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if canReviewRequests {
+                joinRequests = await supabase.fetchJoinRequests(for: circle)
+            }
+        }
+        .alert("Transfer ownership first", isPresented: $showingTransferFirstAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("You're the owner of this circle. Make another member the owner before leaving — open their profile to transfer it.")
+        }
         .navigationDestination(for: CircleMember.self) { member in
             MemberDetailView(member: member, circle: circle)
         }
@@ -221,7 +265,11 @@ struct CircleDetailView: View {
                         }
                     } else {
                         Button("Leave circle", role: .destructive) {
-                            showingLeaveConfirm = true
+                            if isOwner && circle.members.contains(where: { !$0.isMe }) {
+                                showingTransferFirstAlert = true
+                            } else {
+                                showingLeaveConfirm = true
+                            }
                         }
                     }
                 } label: {
@@ -344,6 +392,30 @@ private struct PrivacySection: View {
                  : "Anyone with the invite link or QR code can join.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            if circle.visibility == "private" {
+                Toggle("Approve new members", isOn: approvalBinding)
+                Text("When on, people who scan your QR code send a request instead of joining right away.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        Section("Invite code") {
+            HStack {
+                Text(circle.inviteCode ?? "No code")
+                Spacer()
+                Button(circle.inviteCode == nil ? "Create code" : "Rotate") {
+                    Task { await supabase.rotateInviteCode(for: circle) }
+                }
+            }
+            if circle.inviteCode != nil {
+                Button("Remove code", role: .destructive) {
+                    Task { await supabase.clearInviteCode(for: circle) }
+                }
+            }
+            Text("While a code is set, old QR codes and links stop working. The QR code updates automatically.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         Section("Who can invite") {
             Picker("Invites", selection: policyBinding) {
@@ -363,6 +435,13 @@ private struct PrivacySection: View {
         Binding(
             get: { circle.visibility },
             set: { newValue in Task { await supabase.setVisibility(newValue, for: circle) } }
+        )
+    }
+
+    private var approvalBinding: Binding<Bool> {
+        Binding(
+            get: { circle.requireApproval },
+            set: { newValue in Task { await supabase.setRequireApproval(newValue, for: circle) } }
         )
     }
 
