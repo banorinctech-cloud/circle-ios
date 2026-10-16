@@ -285,6 +285,15 @@ final class SupabaseService: ObservableObject {
     private var container: ModelContainer?
     /// Set once start() has finished (successfully or not).
     private var started = false
+    /// Links an Apple identity to the current user (keeps circles/data).
+    /// Sets isAnonymousUser = false on success.
+    func linkAppleIdentity(idToken: String, nonce: String) async throws {
+        let linked = try await auth.linkAppleIdentity(idToken: idToken, nonce: nonce)
+        if linked {
+            isAnonymousUser = await auth.isAnonymous
+        }
+    }
+
     /// Invite-link circle id that arrived before startup finished; drained at
     /// the end of start(). Fixes the cold-start race where tapping a link with
     /// a terminated app silently dropped the join.
@@ -292,6 +301,8 @@ final class SupabaseService: ObservableObject {
     private var chatSubscription: SupabaseRealtime.Subscription?
 
     @Published var syncEnabled = false
+    /// True while the current session is anonymous (no Apple identity linked).
+    @Published var isAnonymousUser = true
     /// Set after an invite link is opened; the UI shows it as an alert.
     @Published var joinNotice: String?
     /// The local user's profile photo URL, loaded at startup.
@@ -331,6 +342,7 @@ final class SupabaseService: ObservableObject {
         do {
             _ = try await auth.accessToken()
             guard let userId = await auth.userId else { return }
+            isAnonymousUser = await auth.isAnonymous
             // Preserve an existing avatar_url: a blind upsert would null it out.
             let existing: [ProfileDTO] = (try? await client.get(
                 "profiles", query: ["id": "eq.\(userId.uuidString)"])) ?? []

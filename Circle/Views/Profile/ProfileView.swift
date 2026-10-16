@@ -1,6 +1,7 @@
 import SwiftData
 import SwiftUI
 import PhotosUI
+import AuthenticationServices
 
 struct ProfileView: View {
     @EnvironmentObject private var supabase: SupabaseService
@@ -14,6 +15,8 @@ struct ProfileView: View {
     @State private var uploadingAvatar = false
     @State private var avatarError: String?
     @State private var renameError = false
+    @State private var linkingApple = false
+    @State private var appleLinkError: String?
 
     private var myCircles: [CircleGroup] {
         circles.filter { $0.members.contains(where: \.isMe) }
@@ -90,6 +93,41 @@ struct ProfileView: View {
                     }
                 }
 
+                Section("Account") {
+                    if supabase.isAnonymousUser {
+                        SignInWithAppleButton(.signIn) { _ in
+                            Task { await linkApple() }
+                        } _: { _ in }
+                            .signInWithAppleButtonStyle(.black)
+                            .frame(height: 48)
+                            .disabled(linkingApple)
+                        if linkingApple {
+                            HStack {
+                                ProgressView().controlSize(.small)
+                                Text("Linking your Apple ID…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        if let appleLinkError {
+                            Text(appleLinkError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                        Text("Link your Apple ID to keep your circles if you switch devices or reinstall.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        HStack {
+                            Image(systemName: "apple.logo")
+                            Text("Signed in with Apple")
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        }
+                    }
+                }
+
                 Section("About") {
                     HStack {
                         Text("Version")
@@ -162,6 +200,22 @@ struct ProfileView: View {
             } message: {
                 Text("Check your connection and try again.")
             }
+        }
+    }
+
+    /// Apple sheet -> identity token -> link to the current anonymous user.
+    /// Linking (not fresh sign-in) keeps the user's circles and data.
+    private func linkApple() async {
+        linkingApple = true
+        appleLinkError = nil
+        defer { linkingApple = false }
+        do {
+            let (idToken, nonce) = try await AppleSignInService.shared.authorize()
+            try await supabase.linkAppleIdentity(idToken: idToken, nonce: nonce)
+        } catch is CancellationError {
+            // User dismissed the Apple sheet — no error to show.
+        } catch {
+            appleLinkError = "Couldn't link your Apple ID. \(error.localizedDescription)"
         }
     }
 }

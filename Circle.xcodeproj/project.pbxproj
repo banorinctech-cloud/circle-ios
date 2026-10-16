@@ -18,6 +18,7 @@
 		D02AF8B36405DEBF2E0D493D /* EventPhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70EBC71433AD99100452B9FD /* EventPhoto.swift */; };
 		8366C22D2AF3457C7E6339C2 /* Expense.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C7DA8390ACA2C48A5F78438 /* Expense.swift */; };
 		35BC49D157713F67A94FF86C /* RSVP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 837364F4C98B754D7E1C2008 /* RSVP.swift */; };
+		124895F443E45CAE931EEA5A /* AppleSignInService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75A0C9F5C32889C0B10FC450 /* AppleSignInService.swift */; };
 		E2A2F5886C0518F8708A7CC3 /* CostSplitCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0004DC8ED870FFA349E1621 /* CostSplitCalculator.swift */; };
 		41943E7166542835859732F4 /* LocationCheckInService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 503C1E89680C3BC52FB4EE48 /* LocationCheckInService.swift */; };
 		3D6B62DE5BCB6141AE1C681B /* PreviewHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA008BD6B728821A6DDA82D9 /* PreviewHelper.swift */; };
@@ -71,6 +72,7 @@
 		70EBC71433AD99100452B9FD /* EventPhoto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EventPhoto.swift"; sourceTree = "<group>"; };
 		7C7DA8390ACA2C48A5F78438 /* Expense.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Expense.swift"; sourceTree = "<group>"; };
 		837364F4C98B754D7E1C2008 /* RSVP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RSVP.swift"; sourceTree = "<group>"; };
+		75A0C9F5C32889C0B10FC450 /* AppleSignInService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppleSignInService.swift"; sourceTree = "<group>"; };
 		B0004DC8ED870FFA349E1621 /* CostSplitCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CostSplitCalculator.swift"; sourceTree = "<group>"; };
 		503C1E89680C3BC52FB4EE48 /* LocationCheckInService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LocationCheckInService.swift"; sourceTree = "<group>"; };
 		AA008BD6B728821A6DDA82D9 /* PreviewHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PreviewHelper.swift"; sourceTree = "<group>"; };
@@ -183,6 +185,7 @@
 		92BD5C67E00ACF0F2D1A88D2 = {
 			isa = PBXGroup;
 			children = (
+				75A0C9F5C32889C0B10FC450 /* AppleSignInService.swift */,
 				B0004DC8ED870FFA349E1621 /* CostSplitCalculator.swift */,
 				503C1E89680C3BC52FB4EE48 /* LocationCheckInService.swift */,
 				AA008BD6B728821A6DDA82D9 /* PreviewHelper.swift */,
@@ -386,6 +389,7 @@
 				D02AF8B36405DEBF2E0D493D /* EventPhoto.swift in Sources */,
 				8366C22D2AF3457C7E6339C2 /* Expense.swift in Sources */,
 				35BC49D157713F67A94FF86C /* RSVP.swift in Sources */,
+				124895F443E45CAE931EEA5A /* AppleSignInService.swift in Sources */,
 				E2A2F5886C0518F8708A7CC3 /* CostSplitCalculator.swift in Sources */,
 				41943E7166542835859732F4 /* LocationCheckInService.swift in Sources */,
 				3D6B62DE5BCB6141AE1C681B /* PreviewHelper.swift in Sources */,

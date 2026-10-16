@@ -89,6 +89,7 @@ actor SupabaseAuth {
 
     var isSignedIn: Bool { session != nil }
     var userId: UUID? { session?.userId }
+    var isAnonymous: Bool { session?.isAnonymous ?? true }
 
     /// A valid access token, signing in anonymously or refreshing first if needed.
     func accessToken() async throws -> String {
@@ -118,12 +119,48 @@ actor SupabaseAuth {
         store(grant, isAnonymous: grant.user.is_anonymous ?? true)
     }
 
-    /// Later: AuthenticationServices -> identityToken -> here.
-    func signInWithApple(idToken: String) async throws {
-        struct Body: Encodable { var provider: String; var id_token: String }
-        let body = try SupabaseJSON.encoder.encode(Body(provider: "apple", id_token: idToken))
+    /// Sign in with Apple: exchanges the Apple identity token for a Supabase
+    /// session. The nonce must match the one sent to Apple during auth.
+    func signInWithApple(idToken: String, nonce: String) async throws {
+        struct Body: Encodable {
+            var provider: String
+            var id_token: String
+            var nonce: String
+        }
+        let body = try SupabaseJSON.encoder.encode(
+            Body(provider: "apple", id_token: idToken, nonce: nonce))
         let grant: TokenResponse = try await authPost(path: "token?grant_type=id_token", body: body)
         store(grant, isAnonymous: false)
+    }
+
+    /// Links an Apple identity to the current (anonymous) user so their
+    /// circles, events, and photos carry over instead of starting fresh.
+    /// Returns true if the Apple identity is now linked.
+    func linkAppleIdentity(idToken: String, nonce: String) async throws -> Bool {
+        guard let token = session?.accessToken else { return false }
+        struct Body: Encodable {
+            var provider: String
+            var id_token: String
+            var nonce: String
+        }
+        let body = try SupabaseJSON.encoder.encode(
+            Body(provider: "apple", id_token: idToken, nonce: nonce))
+        var req = URLRequest(url: baseURL.appendingPathComponent("user/identities"))
+        req.httpMethod = "POST"
+        req.setValue(anonKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let err = try? SupabaseJSON.decoder.decode(ErrorBody.self, from: data)
+            throw SupabaseError.http(status: status, message: err?.msg ?? err?.message ?? err?.error ?? "link failed")
+        }
+        // The user id stays the same; the Apple identity is now attached.
+        // Refresh the session so the JWT carries the linked identities.
+        try? await refresh()
+        return true
     }
 
     func refresh() async throws {
