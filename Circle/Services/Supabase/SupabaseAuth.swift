@@ -92,17 +92,34 @@ actor SupabaseAuth {
     var isAnonymous: Bool { session?.isAnonymous ?? true }
 
     /// A valid access token, signing in anonymously or refreshing first if needed.
+    ///
+    /// Identity safety: a stored session is NEVER replaced by a fresh
+    /// anonymous identity on a transport failure (timeout, 5xx, offline).
+    /// Minting a new userId on a network blip would orphan the account —
+    /// catastrophic for an Apple-linked user. Only an explicit server
+    /// rejection (400/401/403) retires the session, and even then an
+    /// Apple-linked session surfaces `.sessionExpired` instead of silently
+    /// becoming someone else.
     func accessToken() async throws -> String {
         guard SupabaseConfig.isConfigured else { throw SupabaseError.notConfigured }
         if let s = session, !s.needsRefresh() { return s.accessToken }
-        if session != nil {
+        if let s = session {
             do {
                 try await refresh()
             } catch {
-                // Refresh failed (dead token, revoked, etc.) — fall back to a
-                // fresh anonymous sign-in instead of leaving the app in a
-                // broken state with no valid token.
-                try await signInAnonymously()
+                if isAuthRejection(error) {
+                    let wasLinked = !s.isAnonymous
+                    clearSession()
+                    if wasLinked { throw SupabaseError.sessionExpired }
+                    try await signInAnonymously()
+                } else if let still = session {
+                    // Transport failure: keep the existing identity. The
+                    // stale token usually still works; the next call retries
+                    // the refresh.
+                    return still.accessToken
+                } else {
+                    throw error
+                }
             }
         } else {
             try await signInAnonymously()

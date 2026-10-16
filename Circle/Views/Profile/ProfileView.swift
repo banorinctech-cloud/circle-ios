@@ -20,6 +20,9 @@ struct ProfileView: View {
     @State private var appleNonce: String?
     @State private var confirmingSignOut = false
     @State private var signingOut = false
+    @State private var confirmingDelete = false
+    @State private var deletingAccount = false
+    @State private var deleteError: String?
 
     private var myCircles: [CircleGroup] {
         circles.filter { $0.members.contains(where: \.isMe) }
@@ -97,22 +100,20 @@ struct ProfileView: View {
                 }
 
                 Section("Account") {
-                    if supabase.isAnonymousUser {
-                        SignInWithAppleButton(
-                            .signIn,
-                            onRequest: { request in
-                                let nonce = AppleSignInService.makeNonce()
-                                appleNonce = nonce.raw
-                                request.requestedScopes = [.fullName, .email]
-                                request.nonce = nonce.hashed
-                            },
-                            onCompletion: { result in
-                                Task { await linkApple(with: result) }
-                            }
-                        )
-                        .signInWithAppleButtonStyle(.black)
-                        .frame(height: 48)
-                        .disabled(linkingApple)
+                    if supabase.sessionExpired {
+                        // Previously Apple-linked session was rejected: the
+                        // same button restores the original account.
+                        appleButton(restore: true)
+                        if let appleLinkError {
+                            Text(appleLinkError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                        Text("Your session expired. Sign in with Apple again to restore your account — nothing is lost.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if supabase.isAnonymousUser {
+                        appleButton(restore: false)
                         if linkingApple {
                             HStack {
                                 ProgressView().controlSize(.small)
@@ -151,6 +152,24 @@ struct ProfileView: View {
                         }
                     }
                     .disabled(signingOut)
+                    Button(role: .destructive) {
+                        confirmingDelete = true
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if deletingAccount {
+                                ProgressView().controlSize(.small)
+                            }
+                            Text(deletingAccount ? "Deleting…" : "Delete Account")
+                            Spacer()
+                        }
+                    }
+                    .disabled(deletingAccount || signingOut)
+                    if let deleteError {
+                        Text(deleteError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
                 }
 
                 Section("About") {
@@ -233,35 +252,86 @@ struct ProfileView: View {
             } message: {
                 Text("This clears your session and removes all local data. You'll start fresh as a new anonymous user.")
             }
+            .alert("Delete your account?", isPresented: $confirmingDelete) {
+                Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) {
+                    Task { await doDeleteAccount() }
+                }
+            } message: {
+                Text("This permanently deletes your account and removes you from your circles. This can't be undone.")
+            }
         }
     }
 
-    /// Completes the button-driven Apple flow: extracts the identity token
-    /// from the authorization result and links it to the current anonymous
-    /// user, keeping their circles and data.
+    /// The Apple button in both modes: `restore=false` links Apple to the
+    /// current anonymous account; `restore=true` re-establishes a
+    /// previously linked session that the server rejected.
+    @ViewBuilder
+    private func appleButton(restore: Bool) -> some View {
+        SignInWithAppleButton(
+            .signIn,
+            onRequest: { request in
+                let nonce = AppleSignInService.makeNonce()
+                appleNonce = nonce.raw
+                request.requestedScopes = [.fullName, .email]
+                request.nonce = nonce.hashed
+            },
+            onCompletion: { result in
+                Task {
+                    if restore {
+                        await restoreAppleSession(with: result)
+                    } else {
+                        await linkApple(with: result)
+                    }
+                }
+            }
+        )
+        .signInWithAppleButtonStyle(.black)
+        .frame(height: 48)
+        .disabled(linkingApple)
+    }
+
+    /// Extracts the identity token from an Apple authorization result.
+    /// Returns nil (silently) when the user dismissed the sheet.
+    private func appleIDToken(from result: Result<ASAuthorization, Error>) -> (idToken: String, nonce: String)? {
+        switch result {
+        case .success(let authorization):
+            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                  let tokenData = credential.identityToken,
+                  let idToken = String(data: tokenData, encoding: .utf8),
+                  let nonce = appleNonce
+            else { return nil }
+            return (idToken, nonce)
+        case .failure(let error):
+            if let authError = error as? ASAuthorizationError, authError.code == .canceled {
+                return nil
+            }
+            appleLinkError = "Couldn't link your Apple ID. \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    /// Restores a previously Apple-linked session the server rejected.
+    private func restoreAppleSession(with result: Result<ASAuthorization, Error>) async {
+        linkingApple = true
+        appleLinkError = nil
+        defer { linkingApple = false }
+        do {
+            guard let (idToken, nonce) = appleIDToken(from: result) else { return }
+            try await supabase.restoreAppleSession(idToken: idToken, nonce: nonce)
+        } catch {
+            appleLinkError = "Couldn't restore your session. \(error.localizedDescription)"
+        }
+    }
+
     private func linkApple(with result: Result<ASAuthorization, Error>) async {
         linkingApple = true
         appleLinkError = nil
         defer { linkingApple = false }
         do {
-            switch result {
-            case .success(let authorization):
-                guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
-                      let tokenData = credential.identityToken,
-                      let idToken = String(data: tokenData, encoding: .utf8),
-                      let nonce = appleNonce
-                else {
-                    throw SupabaseError.http(status: 0, message: "Apple sign-in returned no identity token")
-                }
-                try await supabase.linkAppleIdentity(idToken: idToken, nonce: nonce)
-            case .failure(let error):
-                throw error
-            }
+            guard let (idToken, nonce) = appleIDToken(from: result) else { return }
+            try await supabase.linkOrRestoreApple(idToken: idToken, nonce: nonce)
         } catch {
-            // User dismissing the Apple sheet is not an error worth showing.
-            if let authError = error as? ASAuthorizationError, authError.code == .canceled {
-                return
-            }
             appleLinkError = "Couldn't link your Apple ID. \(error.localizedDescription)"
         }
     }
@@ -271,6 +341,21 @@ struct ProfileView: View {
         signingOut = true
         defer { signingOut = false }
         await supabase.signOut()
+    }
+
+    /// Permanently deletes the account (App Store Guideline 5.1.1): the
+    /// relay verifies the caller's JWT and deletes the auth user plus
+    /// identity rows server-side, then the app wipes local data and starts
+    /// over as a fresh anonymous user.
+    private func doDeleteAccount() async {
+        deletingAccount = true
+        deleteError = nil
+        defer { deletingAccount = false }
+        do {
+            try await supabase.deleteAccount()
+        } catch {
+            deleteError = "Couldn't delete your account. \(error.localizedDescription)"
+        }
     }
 }
 

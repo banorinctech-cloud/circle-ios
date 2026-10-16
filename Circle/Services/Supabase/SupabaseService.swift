@@ -294,12 +294,69 @@ final class SupabaseService: ObservableObject {
         }
     }
 
+    /// The full Apple-button flow. Normally links Apple to the current
+    /// anonymous account. If the Apple identity is already attached to a
+    /// DIFFERENT user (new device or reinstall after linking), the link is
+    /// rejected with 422 — so instead do a fresh sign-in grant, which
+    /// resolves to the ORIGINAL user and restores their account. The
+    /// throwaway anonymous data on this device is wiped: it belonged to a
+    /// different identity.
+    func linkOrRestoreApple(idToken: String, nonce: String) async throws {
+        do {
+            try await linkAppleIdentity(idToken: idToken, nonce: nonce)
+        } catch {
+            guard case SupabaseError.http(let status, _) = error, status == 422 else {
+                throw error
+            }
+            try await auth.signInWithApple(idToken: idToken, nonce: nonce)
+            isAnonymousUser = await auth.isAnonymous
+            sessionExpired = false
+            await wipeLocalData()
+            await start(displayName: myDisplayName)
+        }
+    }
+
+    /// Signs in with Apple as a FRESH grant (not a link). Used when a
+    /// previously linked session expired: Apple + Supabase resolve the
+    /// identity to the original user, restoring the account.
+    func restoreAppleSession(idToken: String, nonce: String) async throws {
+        try await auth.signInWithApple(idToken: idToken, nonce: nonce)
+        isAnonymousUser = await auth.isAnonymous
+        sessionExpired = false
+        // Re-run startup so profile/sync pick up the restored identity.
+        await start(displayName: myDisplayName)
+    }
+
+    /// Permanently deletes the account via the relay (which holds the
+    /// service_role key server-side). On success, wipes local data and
+    /// starts over as a fresh anonymous user.
+    func deleteAccount() async throws {
+        struct ErrorBody: Decodable { var error: String? }
+        let token = try await auth.accessToken()
+        var request = URLRequest(url: RelayConfig.baseURL.appendingPathComponent("delete-account"))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let msg = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
+            throw SupabaseError.http(status: (response as? HTTPURLResponse)?.statusCode ?? 0,
+                                     message: msg ?? "Account deletion failed")
+        }
+        // Server-side deletion succeeded: clear everything locally.
+        await auth.signOut()
+        await wipeLocalData()
+        myAvatarURL = nil
+        sessionExpired = false
+        await start(displayName: myDisplayName)
+    }
+
     /// Signs out completely and starts over as a fresh anonymous user:
     /// clears the auth session, wipes local data, and re-runs startup.
     func signOut() async {
         await auth.signOut()
         await wipeLocalData()
         myAvatarURL = nil
+        sessionExpired = false
         await start(displayName: myDisplayName)
     }
 
@@ -334,6 +391,10 @@ final class SupabaseService: ObservableObject {
     @Published var syncEnabled = false
     /// True while the current session is anonymous (no Apple identity linked).
     @Published var isAnonymousUser = true
+    /// True when a previously Apple-linked session was rejected by the
+    /// server. The UI offers Sign in with Apple again to restore it —
+    /// the id_token grant returns the original user, nothing is lost.
+    @Published var sessionExpired = false
     /// Set after an invite link is opened; the UI shows it as an alert.
     @Published var joinNotice: String?
     /// The local user's profile photo URL, loaded at startup.
@@ -413,7 +474,13 @@ final class SupabaseService: ObservableObject {
             await pullMyEvents()
             await fetchMemberAvatars()
             await refreshLiveSubscriptions()
+            sessionExpired = false
         } catch {
+            // A rejected Apple-linked session must surface as expired (with
+            // a restore path), not as a generic offline hiccup.
+            if case SupabaseError.sessionExpired = error {
+                sessionExpired = true
+            }
             // Offline or backend hiccup: the app keeps working local-only.
             syncEnabled = false
         }

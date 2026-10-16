@@ -12,6 +12,12 @@ enum SupabaseConfig {
     }
 }
 
+/// Push relay (Railway). Also hosts the account-deletion endpoint — the
+/// service_role key lives server-side, never in the app.
+enum RelayConfig {
+    static let baseURL = URL(string: "https://circle-ios-production.up.railway.app")!
+}
+
 /// Shared JSON coding that tolerates Supabase's ISO8601 variants
 /// (with and without fractional seconds).
 enum SupabaseJSON {
@@ -103,12 +109,17 @@ enum SupabaseError: Error, LocalizedError {
     case notConfigured
     case http(status: Int, message: String)
     case decoding(Error)
+    /// The stored session was rejected by the server (e.g. revoked) and the
+    /// user must sign in again. Never auto-mint a fresh anonymous identity
+    /// here — that would orphan an Apple-linked account.
+    case sessionExpired
 
     var errorDescription: String? {
         switch self {
         case .notConfigured: return "Supabase is not configured yet."
         case .http(let status, let message): return "Supabase HTTP \(status): \(message)"
         case .decoding(let e): return "Supabase decode error: \(e.localizedDescription)"
+        case .sessionExpired: return "Your session expired. Please sign in again."
         }
     }
 }

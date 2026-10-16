@@ -82,6 +82,51 @@ def sb_get(table: str, params: dict) -> list:
     return r.json()
 
 
+def sb_delete(table: str, params: dict) -> None:
+    r = _sb.delete(f"/{table}", params=params)
+    r.raise_for_status()
+
+
+def delete_account(user_jwt: str) -> str:
+    """Delete the caller's Supabase auth user plus their identity rows.
+
+    The user id is taken ONLY from the verified JWT (GET /auth/v1/user),
+    never from request input — a caller can only ever delete themselves.
+    Removes: auth user, device_tokens, profiles row, circle_members rows.
+    Shared circle content (messages, photos, events) is retained as circle
+    history.
+    """
+    r = httpx.get(
+        f"{SUPABASE_URL}/auth/v1/user",
+        headers={"Authorization": f"Bearer {user_jwt}", "apikey": SERVICE_KEY},
+        timeout=15,
+        trust_env=False,
+    )
+    if r.status_code != 200:
+        raise ValueError("invalid token")
+    user_id = r.json().get("id")
+    if not user_id:
+        raise ValueError("invalid token")
+
+    admin = httpx.Client(
+        base_url=SUPABASE_URL + "/auth/v1/admin",
+        headers={
+            "apikey": SERVICE_KEY,
+            "Authorization": f"Bearer {SERVICE_KEY}",
+            "Content-Type": "application/json",
+        },
+        timeout=15,
+        trust_env=False,
+    )
+    r = admin.delete(f"/users/{user_id}")
+    r.raise_for_status()
+
+    sb_delete("device_tokens", {"user_id": f"eq.{user_id}"})
+    sb_delete("profiles", {"id": f"eq.{user_id}"})
+    sb_delete("circle_members", {"user_id": f"eq.{user_id}"})
+    return user_id
+
+
 def device_tokens_for(user_ids: list[str]) -> list[str]:
     if not user_ids:
         return []
@@ -294,8 +339,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True, "service": "circle-push-relay"})
         return self._json(404, {"ok": False})
 
+    def _handle_delete_account(self):
+        # Identity comes from the caller's own JWT only — no user_id in the
+        # body, so a caller can only ever delete themselves.
+        auth = self.headers.get("Authorization", "")
+        if not auth.lower().startswith("bearer "):
+            return self._json(401, {"ok": False, "error": "missing token"})
+        try:
+            user_id = delete_account(auth[7:].strip())
+        except ValueError:
+            return self._json(401, {"ok": False, "error": "invalid token"})
+        except Exception as e:  # noqa: BLE001
+            print(f"delete-account failed: {e}")
+            return self._json(500, {"ok": False, "error": "delete failed"})
+        return self._json(200, {"ok": True, "user_id": user_id})
+
     def do_POST(self):
         parsed = urlparse(self.path)
+        if parsed.path == "/delete-account":
+            return self._handle_delete_account()
         if parsed.path != "/webhook":
             return self._json(404, {"ok": False})
         if WEBHOOK_SECRET:
