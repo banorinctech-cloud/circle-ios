@@ -17,6 +17,7 @@ struct ProfileView: View {
     @State private var renameError = false
     @State private var linkingApple = false
     @State private var appleLinkError: String?
+    @State private var appleNonce: String?
 
     private var myCircles: [CircleGroup] {
         circles.filter { $0.members.contains(where: \.isMe) }
@@ -95,12 +96,21 @@ struct ProfileView: View {
 
                 Section("Account") {
                     if supabase.isAnonymousUser {
-                        SignInWithAppleButton(.signIn) { _ in
-                            Task { await linkApple() }
-                        } _: { _ in }
-                            .signInWithAppleButtonStyle(.black)
-                            .frame(height: 48)
-                            .disabled(linkingApple)
+                        SignInWithAppleButton(
+                            .signIn,
+                            onRequest: { request in
+                                let nonce = AppleSignInService.makeNonce()
+                                appleNonce = nonce.raw
+                                request.requestedScopes = [.fullName, .email]
+                                request.nonce = nonce.hashed
+                            },
+                            onCompletion: { result in
+                                Task { await linkApple(with: result) }
+                            }
+                        )
+                        .signInWithAppleButtonStyle(.black)
+                        .frame(height: 48)
+                        .disabled(linkingApple)
                         if linkingApple {
                             HStack {
                                 ProgressView().controlSize(.small)
@@ -203,18 +213,32 @@ struct ProfileView: View {
         }
     }
 
-    /// Apple sheet -> identity token -> link to the current anonymous user.
-    /// Linking (not fresh sign-in) keeps the user's circles and data.
-    private func linkApple() async {
+    /// Completes the button-driven Apple flow: extracts the identity token
+    /// from the authorization result and links it to the current anonymous
+    /// user, keeping their circles and data.
+    private func linkApple(with result: Result<ASAuthorization, Error>) async {
         linkingApple = true
         appleLinkError = nil
         defer { linkingApple = false }
         do {
-            let (idToken, nonce) = try await AppleSignInService.shared.authorize()
-            try await supabase.linkAppleIdentity(idToken: idToken, nonce: nonce)
-        } catch is CancellationError {
-            // User dismissed the Apple sheet — no error to show.
+            switch result {
+            case .success(let authorization):
+                guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                      let tokenData = credential.identityToken,
+                      let idToken = String(data: tokenData, encoding: .utf8),
+                      let nonce = appleNonce
+                else {
+                    throw SupabaseError.http(status: 0, message: "Apple sign-in returned no identity token")
+                }
+                try await supabase.linkAppleIdentity(idToken: idToken, nonce: nonce)
+            case .failure(let error):
+                throw error
+            }
         } catch {
+            // User dismissing the Apple sheet is not an error worth showing.
+            if let authError = error as? ASAuthorizationError, authError.code == .canceled {
+                return
+            }
             appleLinkError = "Couldn't link your Apple ID. \(error.localizedDescription)"
         }
     }
