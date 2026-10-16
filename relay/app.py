@@ -132,14 +132,24 @@ def event_info(event_id: str) -> dict:
 _jwt_cache: dict[str, object] = {}
 
 
+def _load_apns_key():
+    # Prefer APNS_KEY_B64 (base64 of the .p8, for hosts like Railway where
+    # a secret file is awkward); fall back to APNS_KEY_PATH on disk.
+    b64key = os.environ.get("APNS_KEY_B64", "").strip()
+    if b64key:
+        return serialization.load_pem_private_key(
+            base64.b64decode(b64key), password=None)
+    with open(APNS_KEY_PATH, "rb") as f:
+        return serialization.load_pem_private_key(f.read(), password=None)
+
+
 def _apns_jwt() -> str:
     # Token auth JWT, refreshed every 50 minutes (Apple allows 60).
     now = int(time.time())
     if _jwt_cache.get("exp", 0) > now + 60:
         return _jwt_cache["token"]
 
-    with open(APNS_KEY_PATH, "rb") as f:
-        key = serialization.load_pem_private_key(f.read(), password=None)
+    key = _load_apns_key()
 
     def b64(b: bytes) -> str:
         return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
@@ -321,8 +331,8 @@ if __name__ == "__main__":
     for var in ("SUPABASE_URL", "SUPABASE_SERVICE_KEY", "APNS_KEY_ID", "APNS_TEAM_ID"):
         if not os.environ.get(var):
             raise SystemExit(f"missing env: {var}")
-    if not os.path.exists(APNS_KEY_PATH):
-        raise SystemExit(f"APNs key not found at {APNS_KEY_PATH}")
+    if not os.path.exists(APNS_KEY_PATH) and not os.environ.get("APNS_KEY_B64", "").strip():
+        raise SystemExit("APNs key not found: set APNS_KEY_B64 or place the .p8 at APNS_KEY_PATH")
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"circle-push-relay on :{PORT} (APNs {'sandbox' if APNS_SANDBOX else 'production'})")
     srv.serve_forever()
