@@ -56,7 +56,7 @@ final class AppleSignInService: NSObject {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    private func finish(_ result: Result<(idToken: String, nonce: String), Error>) {
+    private func finish(_ result: Result<String, Error>) {
         guard let cont = continuation, let nonce = currentNonce else { return }
         continuation = nil
         currentNonce = nil
