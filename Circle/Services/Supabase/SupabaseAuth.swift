@@ -213,6 +213,12 @@ actor SupabaseAuth {
             return status == 400 || status == 401 || status == 403
         case .decoding, .notConfigured:
             return false
+        case .sessionExpired:
+            // The server explicitly rejected the stored session (e.g. an
+            // Apple-linked session whose refresh was refused). It must be
+            // retired so the caller can surface the expired-session restore
+            // path instead of retrying a dead credential forever.
+            return true
         }
     }
 
