@@ -294,6 +294,37 @@ final class SupabaseService: ObservableObject {
         }
     }
 
+    /// Signs out completely and starts over as a fresh anonymous user:
+    /// clears the auth session, wipes local data, and re-runs startup.
+    func signOut() async {
+        await auth.signOut()
+        await wipeLocalData()
+        myAvatarURL = nil
+        await start(displayName: myDisplayName)
+    }
+
+    /// Deletes every local object. Used on sign-out so a fresh identity
+    /// doesn't inherit the previous account's circles, events, and chats.
+    private func wipeLocalData() {
+        guard let container else { return }
+        let ctx = container.mainContext
+        deleteAll(CircleGroup.self, in: ctx)
+        deleteAll(CircleMember.self, in: ctx)
+        deleteAll(Event.self, in: ctx)
+        deleteAll(EventInvite.self, in: ctx)
+        deleteAll(RSVP.self, in: ctx)
+        deleteAll(Expense.self, in: ctx)
+        deleteAll(EventPhoto.self, in: ctx)
+        deleteAll(ChatMessage.self, in: ctx)
+        deleteAll(Attendee.self, in: ctx)
+        try? ctx.save()
+    }
+
+    private func deleteAll<T: PersistentModel>(_ type: T.Type, in ctx: ModelContext) {
+        guard let all = try? ctx.fetch(FetchDescriptor<T>()) else { return }
+        for obj in all { ctx.delete(obj) }
+    }
+
     /// Invite-link circle id that arrived before startup finished; drained at
     /// the end of start(). Fixes the cold-start race where tapping a link with
     /// a terminated app silently dropped the join.

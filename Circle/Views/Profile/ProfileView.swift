@@ -18,6 +18,8 @@ struct ProfileView: View {
     @State private var linkingApple = false
     @State private var appleLinkError: String?
     @State private var appleNonce: String?
+    @State private var confirmingSignOut = false
+    @State private var signingOut = false
 
     private var myCircles: [CircleGroup] {
         circles.filter { $0.members.contains(where: \.isMe) }
@@ -136,6 +138,19 @@ struct ProfileView: View {
                                 .foregroundStyle(.green)
                         }
                     }
+                    Button(role: .destructive) {
+                        confirmingSignOut = true
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if signingOut {
+                                ProgressView().controlSize(.small)
+                            }
+                            Text(signingOut ? "Signing out…" : "Sign Out")
+                            Spacer()
+                        }
+                    }
+                    .disabled(signingOut)
                 }
 
                 Section("About") {
@@ -210,6 +225,14 @@ struct ProfileView: View {
             } message: {
                 Text("Check your connection and try again.")
             }
+            .alert("Sign out?", isPresented: $confirmingSignOut) {
+                Button("Cancel", role: .cancel) {}
+                Button("Sign Out", role: .destructive) {
+                    Task { await doSignOut() }
+                }
+            } message: {
+                Text("This clears your session and removes all local data. You'll start fresh as a new anonymous user.")
+            }
         }
     }
 
@@ -241,6 +264,13 @@ struct ProfileView: View {
             }
             appleLinkError = "Couldn't link your Apple ID. \(error.localizedDescription)"
         }
+    }
+
+    /// Full sign-out: new anonymous identity, local data wiped.
+    private func doSignOut() async {
+        signingOut = true
+        defer { signingOut = false }
+        await supabase.signOut()
     }
 }
 
