@@ -26,6 +26,7 @@ struct AvatarView: View {
                         initialsView
                     }
                 }
+                .id(imageURL)   // new URL => brand-new load, never a reused phase
             } else {
                 initialsView
             }

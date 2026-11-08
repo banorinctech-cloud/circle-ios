@@ -151,6 +151,13 @@ struct CircleMemberDTO: Codable {
     var added_by_name: String = ""
 }
 
+/// Response from the join_circle RPC
+/// (see supabase/migrations/20261108_join_circle.sql).
+struct JoinCircleResult: Decodable {
+    var status: String // joined | requested | not_found | invalid_code
+    var circle_name: String?
+}
+
 /// A pending request to join a private circle with approval turned on.
 struct JoinRequestDTO: Codable, Identifiable {
     var id: UUID
@@ -305,7 +312,14 @@ final class SupabaseService: ObservableObject {
         do {
             try await linkAppleIdentity(idToken: idToken, nonce: nonce)
         } catch {
-            guard case SupabaseError.http(let status, _) = error, status == 422 else {
+            // The destructive path (fresh Apple sign-in + local wipe) runs
+            // ONLY when the Apple identity is already attached to a
+            // different user. Any other failure — including 422
+            // manual_linking_disabled when the dashboard toggle is off —
+            // must surface, never wipe: wiping orphans the anonymous
+            // account's circles and shows an empty app.
+            guard case SupabaseError.http(let status, let message) = error,
+                  status == 422, message.contains("identity_already_exists") else {
                 throw error
             }
             try await auth.signInWithApple(idToken: idToken, nonce: nonce)
@@ -531,9 +545,11 @@ final class SupabaseService: ObservableObject {
         // Cache-buster: the file overwrites at the same path, so append a
         // timestamp query param. Otherwise the URL is identical on every
         // upload and the UI (plus URL caches) keeps showing the old photo.
+        // Milliseconds: two uploads within the same second must not share
+        // a URL.
         var comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "t",
-            value: String(Int(Date().timeIntervalSince1970)))]
+            value: String(Int(Date().timeIntervalSince1970 * 1000)))]
         let cacheBusted = comps?.url ?? url
         let profile = ProfileDTO(id: me, display_name: myDisplayName,
                                  avatar_url: cacheBusted.absoluteString)
@@ -1377,9 +1393,13 @@ final class SupabaseService: ObservableObject {
         }
     }
 
-    /// Joins a circle via invite: validates the invite code, routes private
-    /// circles with approval on to a join request, and otherwise fetches the
-    /// circle and roster, stores them locally, and links my profile.
+    /// Joins a circle via invite link. The join itself goes through the
+    /// join_circle RPC (SECURITY DEFINER): under strict RLS a non-member
+    /// cannot read a private circle row, so the old GET-first flow failed
+    /// with "Couldn't find that circle". The RPC enforces the invite code
+    /// and files a join request for private circles with approval on.
+    /// Once joined, the circle row is readable and the roster is pulled
+    /// the same way as before.
     func joinCircle(id: UUID, code: String? = nil) async {
         guard syncEnabled, let container else {
             joinNotice = "Still connecting — reopen the invite link in a moment."
@@ -1395,21 +1415,32 @@ final class SupabaseService: ObservableObject {
                 joinNotice = "You're already in \(existing.name)."
                 return
             }
+            struct JoinParams: Encodable {
+                var p_circle_id: UUID
+                var p_code: String?
+                var p_name: String
+            }
+            let result: JoinCircleResult = try await client.rpc(
+                "join_circle",
+                JoinParams(p_circle_id: id, p_code: code, p_name: myDisplayName))
+            switch result.status {
+            case "not_found":
+                joinNotice = "Couldn't find that circle."
+                return
+            case "invalid_code":
+                joinNotice = "This invite link has expired. Ask the owner for a fresh one."
+                return
+            case "requested":
+                joinNotice = "Request sent — the owner of \(result.circle_name ?? "this circle") will approve it soon."
+                return
+            default: // "joined"
+                break
+            }
+            // Now a member, the circle row is readable under RLS.
             let circles: [CircleDTO] = try await client.get(
                 "circles", query: ["id": "eq.\(id.uuidString)"])
             guard let dto = circles.first else {
                 joinNotice = "Couldn't find that circle."
-                return
-            }
-            // Invite-code gate: when the circle has a code, the link must
-            // carry it — rotated codes kill old QR codes and links.
-            if let required = dto.invite_code, !required.isEmpty, code != required {
-                joinNotice = "This invite link has expired. Ask the owner for a fresh one."
-                return
-            }
-            // Approval gate: private circles with approval on take requests.
-            if dto.visibility == "private" && dto.require_approval {
-                await requestToJoin(circleDTO: dto)
                 return
             }
             // Route through upsertLocalCircle so invite_policy and created_by
@@ -1452,29 +1483,6 @@ final class SupabaseService: ObservableObject {
     }
 
     /// Files a join request for a private circle with approval turned on.
-    private func requestToJoin(circleDTO dto: CircleDTO) async {
-        guard let me = await auth.userId else {
-            joinNotice = "Couldn't send the request. Check your connection and try again."
-            return
-        }
-        do {
-            let existing: [JoinRequestDTO] = try await client.get(
-                "circle_join_requests",
-                query: ["circle_id": "eq.\(dto.id.uuidString)",
-                        "user_id": "eq.\(me.uuidString)",
-                        "status": "eq.pending"])
-            if existing.isEmpty {
-                let req = JoinRequestDTO(id: UUID(), circle_id: dto.id, user_id: me,
-                                         name: myDisplayName, status: "pending",
-                                         requested_at: Date())
-                let _: JoinRequestDTO = try await client.upsert("circle_join_requests", req)
-            }
-            joinNotice = "Request sent — the owner of \(dto.name) will approve it soon."
-        } catch {
-            joinNotice = "Couldn't send the request. Check your connection and try again."
-        }
-    }
-
     // MARK: - private (circles)
 
     /// Merges duplicate member rows sharing a linked user id within a circle

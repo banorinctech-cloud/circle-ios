@@ -61,6 +61,20 @@ final class SupabaseClient: Sendable {
         }
     }
 
+    /// Calls a Postgres RPC function (POST /rest/v1/rpc/<function>).
+    /// Used for SECURITY DEFINER functions such as join_circle, which must
+    /// run server-side because RLS blocks the equivalent client reads.
+    func rpc<T: Decodable, B: Encodable>(_ function: String, _ body: B) async throws -> T {
+        let data = try SupabaseJSON.encoder.encode(body)
+        let (resp, _) = try await send(path: restURL.appendingPathComponent("rpc/\(function)"),
+                                       method: "POST", body: data, prefer: "return=representation")
+        do {
+            return try SupabaseJSON.decoder.decode(T.self, from: resp)
+        } catch {
+            throw SupabaseError.decoding(error)
+        }
+    }
+
     /// UPDATE rows matching the query (PostgREST filters, e.g. ["id": "eq.\(id)"]).
     func update<T: Decodable, B: Encodable>(_ table: String, _ body: B, matching query: [String: String]) async throws -> [T] {
         var components = URLComponents(url: restURL.appendingPathComponent(table), resolvingAgainstBaseURL: false)!

@@ -12,10 +12,18 @@ enum KeychainStore {
         SecItemDelete(query as CFDictionary)
         var add = query
         add[kSecValueData as String] = data
+        // AfterFirstUnlock: a launch while the phone is locked (e.g. by the
+        // geofence) must still be able to read the session. The default
+        // "when unlocked" would make the Keychain look empty and mint a
+        // brand-new anonymous identity, orphaning the account.
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         SecItemAdd(add as CFDictionary, nil)
     }
 
-    static func load(service: String, account: String) -> Data? {
+    /// Returns the data plus the Keychain status, so callers can tell
+    /// "no saved session" (errSecItemNotFound) from "Keychain unavailable"
+    /// (e.g. locked) — the latter must NOT be treated as "no session".
+    static func load(service: String, account: String) -> (data: Data?, status: OSStatus) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -24,8 +32,8 @@ enum KeychainStore {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
-        return result as? Data
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        return (status == errSecSuccess ? result as? Data : nil, status)
     }
 
     static func delete(service: String, account: String) {
@@ -68,6 +76,7 @@ actor SupabaseAuth {
 
     private struct ErrorBody: Decodable {
         var error: String?
+        var error_code: String?
         var msg: String?
         var message: String?
     }
@@ -77,13 +86,21 @@ actor SupabaseAuth {
     private let keychainService = "com.banorinc.circle.supabase"
     private let keychainAccount = "session"
     private(set) var session: Session?
+    /// True when the Keychain could not be read at init (e.g. phone
+    /// locked). While set, a missing session must NOT be treated as
+    /// "no account" — minting a fresh anonymous identity here would
+    /// orphan the real one.
+    private var keychainUnreadable = false
 
     init(baseURL: URL, anonKey: String) {
         self.baseURL = baseURL
         self.anonKey = anonKey
-        if let data = KeychainStore.load(service: keychainService, account: keychainAccount),
+        let loaded = KeychainStore.load(service: keychainService, account: keychainAccount)
+        if let data = loaded.data,
            let saved = try? SupabaseJSON.decoder.decode(Session.self, from: data) {
             self.session = saved
+        } else if loaded.status != errSecSuccess && loaded.status != errSecItemNotFound {
+            self.keychainUnreadable = true
         }
     }
 
@@ -100,9 +117,26 @@ actor SupabaseAuth {
     /// rejection (400/401/403) retires the session, and even then an
     /// Apple-linked session surfaces `.sessionExpired` instead of silently
     /// becoming someone else.
+    ///
+    /// Concurrent callers share one in-flight resolution (see `inFlight`):
+    /// Supabase rotates refresh tokens, so racing refreshes would make a
+    /// loser get a 400 "already used", which the code would otherwise
+    /// read as a dead session.
+    private var inFlight: Task<String, Error>?
+
     func accessToken() async throws -> String {
         guard SupabaseConfig.isConfigured else { throw SupabaseError.notConfigured }
         if let s = session, !s.needsRefresh() { return s.accessToken }
+        if let inFlight { return try await inFlight.value }
+        let task = Task { try await self.resolveToken() }
+        inFlight = task
+        defer { inFlight = nil }
+        return try await task.value
+    }
+
+    /// The token-resolution body: refresh, re-sign-in, or surface expiry.
+    /// Renamed out of accessToken() so concurrent callers can share it.
+    private func resolveToken() async throws -> String {
         if let s = session {
             do {
                 try await refresh()
@@ -122,10 +156,34 @@ actor SupabaseAuth {
                 }
             }
         } else {
+            if keychainUnreadable {
+                // The Keychain couldn't be read at init (phone locked).
+                // Retry now instead of minting a fresh identity.
+                let again = KeychainStore.load(service: keychainService, account: keychainAccount)
+                if let data = again.data,
+                   let saved = try? SupabaseJSON.decoder.decode(Session.self, from: data) {
+                    session = saved
+                    keychainUnreadable = false
+                    return try await resolveToken()
+                }
+                if again.status != errSecItemNotFound {
+                    throw SupabaseError.http(status: 0, message: "Keychain unavailable")
+                }
+                keychainUnreadable = false
+            }
             try await signInAnonymously()
         }
         guard let s = session else { throw SupabaseError.http(status: 0, message: "Sign-in produced no session") }
         return s.accessToken
+    }
+
+    /// Forces the next accessToken() call to refresh / re-sign-in. Call
+    /// this when a request comes back 401 even though the token hasn't
+    /// expired (deleted user, revoked session).
+    func invalidateAccessToken() {
+        guard var s = session else { return }
+        s.expiresAt = .distantPast
+        session = s
     }
 
     /// v1 identity: one anonymous user per device. Upgradable to a real
@@ -146,37 +204,37 @@ actor SupabaseAuth {
         }
         let body = try SupabaseJSON.encoder.encode(
             Body(provider: "apple", id_token: idToken, nonce: nonce))
-        let grant: TokenResponse = try await authPost(path: "token?grant_type=id_token", body: body)
+        let grant: TokenResponse = try await authPost(
+            path: "token", query: ["grant_type": "id_token"], body: body)
         store(grant, isAnonymous: false)
     }
 
     /// Links an Apple identity to the current (anonymous) user so their
     /// circles, events, and photos carry over instead of starting fresh.
     /// Returns true if the Apple identity is now linked.
+    ///
+    /// Uses Supabase's documented native ID-token linking
+    /// (POST /token?grant_type=id_token with link_identity: true and the
+    /// current JWT) — the previous hand-built POST /user/identities call
+    /// is not a documented route. Requires "Enable Manual Linking" in the
+    /// Supabase dashboard; without it the server rejects with 422
+    /// manual_linking_disabled.
     func linkAppleIdentity(idToken: String, nonce: String) async throws -> Bool {
         guard let token = session?.accessToken else { return false }
         struct Body: Encodable {
             var provider: String
             var id_token: String
             var nonce: String
+            var link_identity: Bool
         }
         let body = try SupabaseJSON.encoder.encode(
-            Body(provider: "apple", id_token: idToken, nonce: nonce))
-        var req = URLRequest(url: baseURL.appendingPathComponent("user/identities"))
-        req.httpMethod = "POST"
-        req.setValue(anonKey, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = body
-        let (data, response) = try await URLSession.shared.data(for: req)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            let err = try? SupabaseJSON.decoder.decode(ErrorBody.self, from: data)
-            throw SupabaseError.http(status: status, message: err?.msg ?? err?.message ?? err?.error ?? "link failed")
-        }
-        // The user id stays the same; the Apple identity is now attached.
-        // Refresh the session so the JWT carries the linked identities.
-        try? await refresh()
+            Body(provider: "apple", id_token: idToken, nonce: nonce, link_identity: true))
+        let grant: TokenResponse = try await authPost(
+            path: "token", query: ["grant_type": "id_token"], body: body, bearer: token)
+        // Same user id, now with the Apple identity. Store the returned
+        // session so isAnonymous flips to false immediately and the
+        // Keychain copy is current.
+        store(grant, isAnonymous: grant.user.is_anonymous ?? false)
         return true
     }
 
@@ -184,7 +242,8 @@ actor SupabaseAuth {
         struct Body: Encodable { var refresh_token: String }
         let body = try SupabaseJSON.encoder.encode(Body(refresh_token: session?.refreshToken ?? ""))
         do {
-            let grant: TokenResponse = try await authPost(path: "token?grant_type=refresh_token", body: body)
+            let grant: TokenResponse = try await authPost(
+                path: "token", query: ["grant_type": "refresh_token"], body: body)
             store(grant, isAnonymous: grant.user.is_anonymous ?? session?.isAnonymous ?? false)
         } catch {
             // Only drop the session when the backend explicitly rejects the
@@ -254,17 +313,33 @@ actor SupabaseAuth {
         KeychainStore.delete(service: keychainService, account: keychainAccount)
     }
 
-    private func authPost<T: Decodable>(path: String, body: Data) async throws -> T {
-        var req = URLRequest(url: baseURL.appendingPathComponent(path))
+    /// Builds an auth URL with query items via URLComponents.
+    /// Never pass a query string inside `path`: appendingPathComponent
+    /// percent-encodes "?" (token%3Fgrant_type=...), which 404s — that
+    /// silently broke refresh and Apple sign-in.
+    private func authURL(_ path: String, query: [String: String] = [:]) -> URL {
+        let url = baseURL.appendingPathComponent(path)
+        guard !query.isEmpty,
+              var c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        c.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        return c.url ?? url
+    }
+
+    private func authPost<T: Decodable>(path: String, query: [String: String] = [:],
+                                        body: Data, bearer: String? = nil) async throws -> T {
+        var req = URLRequest(url: authURL(path, query: query))
         req.httpMethod = "POST"
         req.setValue(anonKey, forHTTPHeaderField: "apikey")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let bearer { req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
         req.httpBody = body
         let (data, response) = try await URLSession.shared.data(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let err = try? SupabaseJSON.decoder.decode(ErrorBody.self, from: data)
-            throw SupabaseError.http(status: status, message: err?.msg ?? err?.message ?? err?.error ?? "auth failed")
+            let text = err?.msg ?? err?.message ?? err?.error ?? "auth failed"
+            let message = [err?.error_code, text].compactMap { $0 }.joined(separator: ": ")
+            throw SupabaseError.http(status: status, message: message)
         }
         do {
             return try SupabaseJSON.decoder.decode(T.self, from: data)
