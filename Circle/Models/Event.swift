@@ -20,6 +20,11 @@ final class Event {
     /// The local user's RSVP.
     var myRSVP: RSVPStatus
     var createdAt: Date
+    /// Server-side creator (events.created_by). Drives the client-side
+    /// can-manage-event gate, mirroring can_manage_event: the creator may
+    /// manage the event even when they own none of its circles. Nil for
+    /// legacy local rows until the next pull fills it in.
+    var createdBy: UUID? = nil
 
     @Relationship(deleteRule: .cascade, inverse: \EventInvite.event)
     var invites: [EventInvite] = []

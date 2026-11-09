@@ -360,17 +360,32 @@ struct CircleDetailView: View {
 
     /// Deletes the member, optionally also removing their RSVPs from upcoming events.
     private func confirmRemoveMember(_ member: CircleMember, removeFromEvents: Bool) {
+        // Events whose guest lists change: their RSVP deletions must reach
+        // the server too, or the removed RSVPs reappear on the next pull.
+        // The actor here is the circle's owner/admin (deleteMembers is
+        // gated to them) and this circle is invited to each of these
+        // events, so can_manage_event holds for every one of them —
+        // syncEvent's delete-missing is safe to run for these rows.
+        var affectedEvents: [Event] = []
         if removeFromEvents {
             let now = Date()
             for rsvp in allRSVPs where rsvp.guestName == member.name
                 && (rsvp.event?.startsAt ?? .distantPast) > now {
+                if let event = rsvp.event, !affectedEvents.contains(where: { $0.id == event.id }) {
+                    affectedEvents.append(event)
+                }
                 modelContext.delete(rsvp)
             }
         }
         modelContext.delete(member)
         try? modelContext.save()
         pendingRemoval = nil
-        Task { await supabase.syncCircle(circle) }
+        Task {
+            await supabase.syncCircle(circle)
+            for event in affectedEvents {
+                await supabase.syncEvent(event)
+            }
+        }
     }
 }
 

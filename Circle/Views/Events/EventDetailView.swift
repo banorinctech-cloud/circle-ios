@@ -5,6 +5,8 @@ struct EventDetailView: View {
     let event: Event
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var supabase: SupabaseService
     @AppStorage("circle.displayName") private var displayName = "You"
 
     @State private var viewModel: EventDetailViewModel
@@ -14,6 +16,7 @@ struct EventDetailView: View {
     @State private var guestName = ""
     @State private var showingGuestNamePrompt = false
     @State private var wrongCodeScanned = false
+    @State private var showingDeleteConfirm = false
 
     init(event: Event) {
         self.event = event
@@ -63,13 +66,13 @@ struct EventDetailView: View {
                 } else {
                     if locationService.insideRegion {
                         Button {
-                            viewModel.checkIn(method: .geofence, context: modelContext)
+                            checkIn(method: .geofence)
                         } label: {
                             Label("Check in with location", systemImage: "location.fill")
                         }
                     } else {
                         Button {
-                            viewModel.checkIn(method: .manual, context: modelContext)
+                            checkIn(method: .manual)
                         } label: {
                             Label("Check in manually", systemImage: "hand.tap.fill")
                         }
@@ -154,7 +157,7 @@ struct EventDetailView: View {
             Button("Check in") {
                 let name = guestName.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !name.isEmpty else { return }
-                viewModel.checkIn(method: .qr, context: modelContext, guestName: name)
+                checkIn(method: .qr, guestName: name)
                 guestName = ""
                 scannedCode = nil
             }
@@ -170,10 +173,47 @@ struct EventDetailView: View {
             viewModel.myName = displayName
             locationService.requestPermission()
             locationService.startMonitoring(event: event)
+            Task { await supabase.pullAttendees(eventId: event.id) }
         }
         .onDisappear {
             locationService.stopMonitoring(event: event)
         }
+        .toolbar {
+            if supabase.canManageEvent(event) {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Delete event", role: .destructive) {
+                            showingDeleteConfirm = true
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+            }
+        }
+        .confirmationDialog(
+            "Delete this event?",
+            isPresented: $showingDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                let id = event.id
+                modelContext.delete(event)
+                try? modelContext.save()
+                dismiss()
+                Task { await supabase.deleteEvent(id: id) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the event, its guest list, chat, photos, and costs for everyone. This can't be undone.")
+        }
+    }
+
+    /// Records a check-in locally and pushes it to the server so it
+    /// appears on other members' phones.
+    private func checkIn(method: CheckInMethod, guestName: String? = nil) {
+        viewModel.checkIn(method: method, context: modelContext, guestName: guestName)
+        Task { await supabase.pushAttendees(for: event) }
     }
 
     private func handleScannedCode(_ code: String) {
@@ -195,12 +235,18 @@ private struct GuestRow: View {
     let viewModel: EventDetailViewModel
 
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var supabase: SupabaseService
     @Query(sort: \CircleGroup.name, order: .forward) private var circles: [CircleGroup]
     @State private var showingVouchPicker = false
 
     private var invitedCircles: [CircleGroup] {
         let invited = Set(event.invites.compactMap { $0.circleGroup?.id })
         return circles.filter { invited.contains($0.id) }
+    }
+
+    /// Circles the server would accept a vouch into (see canVouch).
+    private var vouchableCircles: [CircleGroup] {
+        invitedCircles.filter { supabase.canVouch(into: $0) }
     }
 
     var body: some View {
@@ -225,16 +271,22 @@ private struct GuestRow: View {
                 }
             }
             Spacer()
-            if !rsvp.vouched && !invitedCircles.isEmpty {
+            if !rsvp.vouched && !vouchableCircles.isEmpty {
                 Button("Vouch") { showingVouchPicker = true }
                     .font(.caption.bold())
                     .buttonStyle(.bordered)
             }
         }
         .confirmationDialog("Vouch \(rsvp.guestName) into a circle", isPresented: $showingVouchPicker) {
-            ForEach(invitedCircles) { circle in
+            // Only circles the server would accept the vouch in: ones I
+            // manage, or public-policy circles I'm a member of. Offering
+            // the rest would create a local-only member that never syncs.
+            ForEach(vouchableCircles) { circle in
                 Button(circle.name) {
-                    viewModel.vouch(rsvp, into: circle, context: modelContext)
+                    viewModel.vouch(rsvp, into: circle, context: modelContext,
+                                    addedByUserId: supabase.myUserId,
+                                    addedByName: viewModel.myName)
+                    Task { await supabase.syncCircle(circle) }
                 }
             }
             Button("Cancel", role: .cancel) {}

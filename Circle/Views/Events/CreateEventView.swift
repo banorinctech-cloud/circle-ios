@@ -92,6 +92,12 @@ struct CreateEventView: View {
 
     private func create() {
         if let event = viewModel.save(context: modelContext) {
+            // Record the creator locally: the manage-event gate
+            // (canManageEvent) needs it, and the server row gets
+            // created_by from syncEvent. Without this the creator
+            // couldn't delete their own event until the next pull.
+            event.createdBy = supabase.myUserId
+            try? modelContext.save()
             dismiss()
             Task { await supabase.syncEvent(event) }
         } else {

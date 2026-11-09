@@ -90,9 +90,15 @@ struct CostSplitView: View {
                             Text(expense.amount, format: .currency(code: "USD"))
                                 .font(.headline)
                         }
+                        // expenses_delete requires can_manage_event (event
+                        // creator or an invited circle's owner). Offering
+                        // the swipe to anyone else would delete locally
+                        // and resurrect on the next pull.
                         .swipeActions {
-                            Button("Delete", role: .destructive) {
-                                Task { await supabase.deleteExpense(expense) }
+                            if supabase.canManageEvent(event) {
+                                Button("Delete", role: .destructive) {
+                                    Task { await supabase.deleteExpense(expense) }
+                                }
                             }
                         }
                     }

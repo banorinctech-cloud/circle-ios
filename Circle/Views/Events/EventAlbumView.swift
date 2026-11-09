@@ -183,10 +183,15 @@ private struct PhotoDetailView: View {
                     Button("Done") { dismiss() }
                 }
                 ToolbarItem(placement: .destructiveAction) {
-                    Button("Delete", role: .destructive) {
-                        let doomed = photo
-                        dismiss()
-                        Task { await supabase.deleteEventPhoto(doomed) }
+                    // photos_delete allows the uploader or an event
+                    // manager. Anyone else would delete locally and watch
+                    // the photo come back on the next pull.
+                    if supabase.canDeletePhoto(photo) {
+                        Button("Delete", role: .destructive) {
+                            let doomed = photo
+                            dismiss()
+                            Task { await supabase.deleteEventPhoto(doomed) }
+                        }
                     }
                 }
             }

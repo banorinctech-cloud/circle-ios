@@ -204,6 +204,15 @@ struct RSVPDTO: Codable {
     var responded_at: Date
 }
 
+struct AttendeeDTO: Codable {
+    var id: UUID
+    var event_id: UUID
+    var user_id: UUID?
+    var guest_name: String
+    var checked_in_at: Date
+    var method: String
+}
+
 // MARK: - DTOs from realtime records
 
 extension CircleDTO {
@@ -402,6 +411,7 @@ final class SupabaseService: ObservableObject {
         // and CircleApp re-runs start().
         UserDefaults.standard.removeObject(forKey: "circle.displayName")
         myDisplayName = "You"
+        myUserId = nil
         myAvatarURL = nil
         sessionExpired = false
         joinNotice = nil
@@ -475,6 +485,9 @@ final class SupabaseService: ObservableObject {
     @Published var joinNotice: String?
     /// The local user's profile photo URL, loaded at startup.
     @Published var myAvatarURL: URL?
+    /// The local user's auth id. Views use it for role gates that mirror
+    /// the server (can_manage_event, photo ownership); nil until start().
+    @Published var myUserId: UUID?
     private var myDisplayName = "You"
 
     init() {
@@ -488,6 +501,53 @@ final class SupabaseService: ObservableObject {
 
     func configure(container: ModelContainer) {
         self.container = container
+    }
+
+    /// Client-side mirror of SQL can_manage_event(event): the event's
+    /// creator, or the owner of any circle invited to it. The server is
+    /// still the enforcer — this only decides whether the UI offers a
+    /// manage action at all, so a forbidden tap fails visibly-or-not-at-
+    /// all instead of succeeding locally and resurrecting on the next pull.
+    /// Owner matching mirrors CircleDetailView: a nil ownerId on a circle
+    /// I'm a member of means "created here before owner tracking" and
+    /// counts as mine.
+    func canManageEvent(_ event: Event) -> Bool {
+        guard let me = myUserId else { return false }
+        if event.createdBy == me { return true }
+        return event.invites.contains { invite in
+            guard let circle = invite.circleGroup,
+                  circle.members.contains(where: { $0.isMe }) else { return false }
+            return circle.ownerId == nil || circle.ownerId == me
+        }
+    }
+
+    /// Client-side mirror of photos_delete: the uploader, or an event
+    /// manager. A photo with an unknown uploader (nil addedByUserId, e.g.
+    /// a legacy local row) is deletable only by an event manager.
+    func canDeletePhoto(_ photo: EventPhoto) -> Bool {
+        if let addedBy = photo.addedByUserId, let me = myUserId, addedBy == me { return true }
+        guard let event = photo.event else { return false }
+        return canManageEvent(event)
+    }
+
+    /// Client-side mirror of the circle_members_insert branches that let
+    /// a vouch land: a circle manager (owner/admin), or — for circles
+    /// whose invite policy is public — any member. Anything else would
+    /// be rejected server-side, so the Vouch button stays hidden.
+    func canVouch(into circle: CircleGroup) -> Bool {
+        guard circle.members.contains(where: { $0.isMe }) else { return false }
+        if isCircleManager(circle) { return true }
+        return circle.invitePolicy == "public"
+    }
+
+    /// Am I owner or admin of this circle? Mirrors CircleDetailView's
+    /// isOwner/isAdmin (nil ownerId + membership counts as owner).
+    func isCircleManager(_ circle: CircleGroup) -> Bool {
+        guard let me = myUserId,
+              circle.members.contains(where: { $0.isMe }) else { return false }
+        if circle.ownerId == nil { return true }
+        if circle.ownerId == me { return true }
+        return circle.members.first(where: { $0.isMe })?.role == "admin"
     }
 
     /// Signs in (anonymously on first launch), upserts the profile row,
@@ -510,6 +570,7 @@ final class SupabaseService: ObservableObject {
         do {
             _ = try await auth.accessToken()
             guard let userId = await auth.userId else { return }
+            myUserId = userId
             isAnonymousUser = await auth.isAnonymous
             // Preserve an existing avatar_url: a blind upsert would null it out.
             let existing: [ProfileDTO] = (try? await client.get(
@@ -529,7 +590,6 @@ final class SupabaseService: ObservableObject {
             await realtime.connect()
             await realtime.updateToken()
             await pullMyCircles()
-            await removeDemoCircles()
             // Heal memberships BEFORE pulling events: the event pull is
             // membership-based, so orphaned circles must be repaired first.
             // Converges duplicate member rows too, pushing the merge to the
@@ -650,34 +710,6 @@ final class SupabaseService: ObservableObject {
         if changed { try? ctx.save() }
     }
 
-    /// One-time removal of the demo seed circles ("Family"/"Weekend Crew"
-    /// with the placeholder members). Deletes local rows and any server
-    /// rows, in case a demo circle was ever synced. Only matches the exact
-    /// demo signature: a seed name plus only placeholder member names —
-    /// a real circle a user built out is never touched.
-    private func removeDemoCircles() async {
-        guard let container else { return }
-        let ctx = container.mainContext
-        let demoNames: Set<String> = ["Maya", "Jordan", "Sam", "Riley"]
-        let circles = (try? ctx.fetch(FetchDescriptor<CircleGroup>())) ?? []
-        var removed = false
-        for circle in circles
-        where circle.name == "Family" || circle.name == "Weekend Crew" {
-            let others = Set(circle.members.map { $0.name }).subtracting(["You", myDisplayName])
-            guard !others.isEmpty, others.isSubset(of: demoNames) else { continue }
-            if syncEnabled {
-                try? await client.delete(
-                    "circle_members",
-                    matching: ["circle_id": "eq.\(circle.id.uuidString)"])
-                try? await client.delete(
-                    "circles", matching: ["id": "eq.\(circle.id.uuidString)"])
-            }
-            ctx.delete(circle)
-            removed = true
-        }
-        if removed { try? ctx.save() }
-    }
-
     /// Leaves a circle: removes my membership locally and on the server,
     /// then drops the local circle (and events left with no invites).
     /// The server circle itself is untouched for remaining members.
@@ -739,6 +771,7 @@ final class SupabaseService: ObservableObject {
         try? ctx.save()
         guard syncEnabled, let jpeg = albumJPEG(data) else { return photo }
         let me = await auth.userId
+        photo.addedByUserId = me
         do {
             let path = "\(event.id.uuidString)/\(photo.id.uuidString).jpg"
             let url = try await client.uploadFile(
@@ -776,9 +809,11 @@ final class SupabaseService: ObservableObject {
             ).first {
                 existing.remoteURL = dto.image_url
                 if existing.addedBy.isEmpty { existing.addedBy = dto.added_by_name }
+                if existing.addedByUserId == nil { existing.addedByUserId = dto.added_by_user_id }
                 continue
             }
             let photo = EventPhoto(id: dto.id, addedBy: dto.added_by_name,
+                                   addedByUserId: dto.added_by_user_id,
                                    addedAt: dto.created_at ?? Date(),
                                    remoteURL: dto.image_url, event: event)
             ctx.insert(photo)
@@ -1075,7 +1110,6 @@ final class SupabaseService: ObservableObject {
     func syncNow() async {
         guard syncEnabled, let container else { return }
         await pullMyCircles()
-        await removeDemoCircles()
         let ctx = container.mainContext
         if let circles = try? ctx.fetch(FetchDescriptor<CircleGroup>()) {
             for circle in circles {
@@ -1312,13 +1346,18 @@ final class SupabaseService: ObservableObject {
         }
     }
 
+    /// Deletes an event. Only the `events` row is deleted: rsvps,
+    /// event_invites, chat_messages, attendees, event_photos and expenses
+    /// all reference events(id) ON DELETE CASCADE, so the children go
+    /// with it. Deleting the children first would be a hazard: rsvps
+    /// carry user_id = nil, and rsvps_delete lets ANY member who can see
+    /// the event delete null-user RSVPs — a non-manager could wipe
+    /// everyone's RSVPs and only then fail the events delete itself.
+    /// The server still enforces events_delete (can_manage_event), so
+    /// the UI gates the button with canManageEvent as well.
     func deleteEvent(id: UUID) async {
         guard syncEnabled else { return }
-        let eid = "eq.\(id.uuidString)"
-        try? await client.delete("rsvps", matching: ["event_id": eid])
-        try? await client.delete("event_invites", matching: ["event_id": eid])
-        try? await client.delete("chat_messages", matching: ["event_id": eid])
-        try? await client.delete("events", matching: ["id": eid])
+        try? await client.delete("events", matching: ["id": "eq.\(id.uuidString)"])
         liveFilters.removeValue(forKey: "rsvps")
         await refreshLiveSubscriptions()
     }
@@ -1358,6 +1397,67 @@ final class SupabaseService: ObservableObject {
         } catch {
             // Offline: keep whatever is cached locally.
         }
+    }
+
+    // MARK: - check-ins (shared attendance)
+
+    /// Pushes every local check-in for an event to the server (upsert by
+    /// id, so re-pushing is a no-op). user_id is set only for my own
+    /// check-in — a host checking in a guest by name has no linked user,
+    /// and att_delete lets the owner delete their own row or a manager
+    /// delete any row, which matches that shape.
+    func pushAttendees(for event: Event) async {
+        guard syncEnabled, let container else { return }
+        let ctx = container.mainContext
+        let me = await auth.userId
+        let eid = event.id
+        let attendees = (try? ctx.fetch(
+            FetchDescriptor<Attendee>(predicate: #Predicate { $0.event?.id == eid })
+        )) ?? []
+        for attendee in attendees {
+            let dto = AttendeeDTO(
+                id: attendee.id, event_id: event.id,
+                user_id: attendee.guestName == myDisplayName ? me : nil,
+                guest_name: attendee.guestName,
+                checked_in_at: attendee.checkedInAt,
+                method: attendee.method.rawValue)
+            let _: AttendeeDTO? = try? await client.upsert("attendees", dto)
+        }
+    }
+
+    /// Pulls the shared check-ins for an event, merging rows into
+    /// SwiftData. `attendees` is NOT in the supabase_realtime
+    /// publication, so there is no live stream for it — callers pull on
+    /// entering the event (EventDetailView) instead.
+    func pullAttendees(eventId: UUID) async {
+        guard syncEnabled, let container else { return }
+        let ctx = container.mainContext
+        let eid = eventId.uuidString
+        guard let dtos: [AttendeeDTO] = try? await client.get(
+            "attendees", query: ["event_id": "eq.\(eid)", "order": "checked_in_at.asc"]
+        ) else { return }
+        let eiv = eventId
+        guard let event = try? ctx.fetch(
+            FetchDescriptor<Event>(predicate: #Predicate { $0.id == eiv })).first
+        else { return }
+        for dto in dtos {
+            let aid = dto.id
+            if let existing = try? ctx.fetch(
+                FetchDescriptor<Attendee>(predicate: #Predicate { $0.id == aid })
+            ).first {
+                existing.guestName = dto.guest_name
+                existing.checkedInAt = dto.checked_in_at
+                existing.method = CheckInMethod(rawValue: dto.method) ?? .manual
+                continue
+            }
+            let attendee = Attendee(id: dto.id, guestName: dto.guest_name,
+                                    checkedInAt: dto.checked_in_at,
+                                    method: CheckInMethod(rawValue: dto.method) ?? .manual,
+                                    event: event)
+            ctx.insert(attendee)
+            event.attendees.append(attendee)
+        }
+        try? ctx.save()
     }
 
     // MARK: - live subscriptions
@@ -1732,14 +1832,17 @@ final class SupabaseService: ObservableObject {
             existing.plusOnesAllowed = dto.plus_ones_allowed
             existing.admissionCode = dto.admission_code
             existing.recurrence = Recurrence(rawValue: dto.recurrence) ?? .none
+            existing.createdBy = dto.created_by
         } else {
-            ctx.insert(Event(id: dto.id, title: dto.title, details: dto.details,
-                             startsAt: dto.starts_at, endsAt: dto.ends_at,
-                             locationName: dto.location_name, latitude: dto.latitude,
-                             longitude: dto.longitude, geofenceRadius: dto.geofence_radius,
-                             plusOnesAllowed: dto.plus_ones_allowed,
-                             admissionCode: dto.admission_code,
-                             recurrence: Recurrence(rawValue: dto.recurrence) ?? .none))
+            let event = Event(id: dto.id, title: dto.title, details: dto.details,
+                              startsAt: dto.starts_at, endsAt: dto.ends_at,
+                              locationName: dto.location_name, latitude: dto.latitude,
+                              longitude: dto.longitude, geofenceRadius: dto.geofence_radius,
+                              plusOnesAllowed: dto.plus_ones_allowed,
+                              admissionCode: dto.admission_code,
+                              recurrence: Recurrence(rawValue: dto.recurrence) ?? .none)
+            event.createdBy = dto.created_by
+            ctx.insert(event)
         }
     }
 
