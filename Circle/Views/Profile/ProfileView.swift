@@ -7,6 +7,7 @@ struct ProfileView: View {
     @EnvironmentObject private var supabase: SupabaseService
     @AppStorage("circle.displayName") private var displayName = "You"
     @Query(sort: \CircleGroup.name, order: .forward) private var circles: [CircleGroup]
+    @Query private var events: [Event]
     @Query private var attendees: [Attendee]
 
     @State private var editingName = false
@@ -19,12 +20,31 @@ struct ProfileView: View {
     @State private var appleLinkError: String?
     @State private var confirmingSignOut = false
     @State private var signingOut = false
+    @State private var showingLinkWarning = false
+    @State private var pendingSignOutAfterLink = false
     @State private var confirmingDelete = false
     @State private var deletingAccount = false
     @State private var deleteError: String?
 
     private var myCircles: [CircleGroup] {
         circles.filter { $0.members.contains(where: \.isMe) }
+    }
+
+    /// True when this account has anything sign-out would strand: for an
+    /// anonymous account the circles/events live only under this user id,
+    /// and once the session is cleared there is no way back to it.
+    private var hasLocalContent: Bool {
+        !myCircles.isEmpty || !events.isEmpty
+    }
+
+    /// The sign-out confirmation text depends on whether the account is
+    /// recoverable: a linked account comes back with Sign in with Apple;
+    /// an anonymous one starts over empty.
+    private var signOutConfirmationMessage: String {
+        if supabase.isAnonymousUser {
+            return "This clears your session and removes all local data. You'll start fresh as a new anonymous user."
+        }
+        return "Your circles are linked to your Apple ID. Sign back in with Apple any time to get them back."
     }
 
     var body: some View {
@@ -139,7 +159,7 @@ struct ProfileView: View {
                         }
                     }
                     Button(role: .destructive) {
-                        confirmingSignOut = true
+                        signOutTapped()
                     } label: {
                         HStack {
                             Spacer()
@@ -249,7 +269,28 @@ struct ProfileView: View {
                     Task { await doSignOut() }
                 }
             } message: {
-                Text("This clears your session and removes all local data. You'll start fresh as a new anonymous user.")
+                Text(signOutConfirmationMessage)
+            }
+            .sheet(isPresented: $showingLinkWarning, onDismiss: {
+                // The link succeeded while the sheet was up: the account
+                // is now safe to sign out of, so show the normal
+                // confirmation (linked text) instead of re-warning.
+                // Dismissing first, then presenting, avoids stacking a
+                // sheet and an alert at the same time.
+                if pendingSignOutAfterLink {
+                    pendingSignOutAfterLink = false
+                    confirmingSignOut = true
+                }
+            }) {
+                linkWarningSheet
+            }
+            .onChange(of: supabase.isAnonymousUser) { _, isAnonymous in
+                // Linking from the warning sheet succeeded: close the
+                // sheet; its onDismiss routes to the sign-out confirmation.
+                if !isAnonymous && showingLinkWarning {
+                    pendingSignOutAfterLink = true
+                    showingLinkWarning = false
+                }
             }
             .alert("Delete your account?", isPresented: $confirmingDelete) {
                 Button("Cancel", role: .cancel) {}
@@ -332,6 +373,86 @@ struct ProfileView: View {
             try await supabase.linkOrRestoreApple(idToken: idToken, nonce: nonce)
         } catch {
             appleLinkError = "Couldn't link your Apple ID. \(error.localizedDescription)"
+        }
+    }
+
+    /// Sign-out entry point — the ONLY place sign-out can be triggered.
+    /// An anonymous account with circles or events would lose them for
+    /// good (the old user id is unrecoverable once its tokens are
+    /// cleared), so that case stops at a warning sheet offering to link
+    /// Apple first. Every other case goes straight to the confirmation
+    /// alert: a linked account is restorable, and an empty anonymous
+    /// account has nothing to lose.
+    private func signOutTapped() {
+        if supabase.isAnonymousUser && hasLocalContent {
+            showingLinkWarning = true
+        } else {
+            confirmingSignOut = true
+        }
+    }
+
+    /// The loss warning for an anonymous account with content. A sheet,
+    /// not an alert: it has to host the Sign in with Apple button, and
+    /// an alert can only offer plain buttons — the Apple sheet would
+    /// have nowhere to present from.
+    private var linkWarningSheet: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                Spacer()
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 48))
+                    .foregroundStyle(.orange)
+                Text("Your circles will be lost")
+                    .font(.title2.bold())
+                    .multilineTextAlignment(.center)
+                Text("Your circles and events only exist on this account. Link your Apple ID first to keep them — if you sign out now, they will be gone for good and cannot be recovered.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                appleButton(restore: false)
+                    .padding(.horizontal, 32)
+                if linkingApple {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("Linking your Apple ID…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let appleLinkError {
+                    Text(appleLinkError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                }
+                Text("Once your Apple ID is linked, you can sign out safely and sign back in any time to get your circles back.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                Button(role: .destructive) {
+                    showingLinkWarning = false
+                    Task { await doSignOut() }
+                } label: {
+                    Text("Sign out anyway")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                }
+                .disabled(signingOut || linkingApple)
+                .padding(.horizontal, 32)
+                Spacer()
+            }
+            .navigationTitle("Sign out?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showingLinkWarning = false }
+                        .disabled(linkingApple)
+                }
+            }
         }
     }
 
