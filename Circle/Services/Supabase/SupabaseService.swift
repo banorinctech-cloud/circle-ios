@@ -347,6 +347,12 @@ final class SupabaseService: ObservableObject {
     func deleteAccount() async throws {
         struct ErrorBody: Decodable { var error: String? }
         let token = try await auth.accessToken()
+        // Drop the push-token row BEFORE the relay deletes the user:
+        // device_tokens has no FK to auth.users, so the relay's user
+        // deletion would leave the row behind — and once the user is
+        // gone the JWT no longer authorises the delete. See
+        // dropPushTokenRow.
+        await dropPushTokenRow()
         var request = URLRequest(url: RelayConfig.baseURL.appendingPathComponent("delete-account"))
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -359,19 +365,75 @@ final class SupabaseService: ObservableObject {
         // Server-side deletion succeeded: clear everything locally.
         await auth.signOut()
         await wipeLocalData()
-        myAvatarURL = nil
-        sessionExpired = false
+        await resetLocalIdentity()
         await start(displayName: myDisplayName)
     }
 
     /// Signs out completely and starts over as a fresh anonymous user:
     /// clears the auth session, wipes local data, and re-runs startup.
+    /// resetLocalIdentity() removes the old display name (UserDefaults
+    /// + service cache) before start() runs, so the fresh account
+    /// starts nameless and the app routes to onboarding for a real
+    /// name instead of showing the old name on the Profile screen.
     func signOut() async {
+        await dropPushTokenRow()
         await auth.signOut()
         await wipeLocalData()
+        await resetLocalIdentity()
+        await start(displayName: myDisplayName)
+    }
+
+    /// Resets every scrap of local identity state so the next start()
+    /// builds a genuinely fresh anonymous user. Shared by signOut()
+    /// and deleteAccount() — both must do the same reset, or state from
+    /// the old account leaks into the new one.
+    private func resetLocalIdentity() async {
+        // Display name — the leak that prompted this fix. The name lives
+        // in TWO places and both must reset: the service cache (start()
+        // upserts the profile row with it) and UserDefaults (every view
+        // reads it via @AppStorage("circle.displayName")). Removing the
+        // key restores each reader's default; CircleApp's needsName then
+        // routes to onboarding, because a fresh anonymous user has no
+        // name until they enter one — "You" is a reserved name the
+        // onboarding refuses, so it must never be presented as the
+        // user's name. The service cache keeps "You" only as the
+        // internal placeholder start() needs for the profile upsert; it
+        // is overwritten with the real name when onboarding completes
+        // and CircleApp re-runs start().
+        UserDefaults.standard.removeObject(forKey: "circle.displayName")
+        myDisplayName = "You"
         myAvatarURL = nil
         sessionExpired = false
-        await start(displayName: myDisplayName)
+        joinNotice = nil
+        // A pending invite is pre-sign-out context: draining it into
+        // start() would join the fresh user under the "You" placeholder
+        // (the indistinguishable row the onboarding exists to prevent).
+        // Drop it; the link can be re-tapped once the fresh account has
+        // a real name.
+        pendingInvite = nil
+        // Live streams belong to the old identity. The open chat
+        // subscription, the circle/event filters, and the socket itself
+        // all survive a bare session clear: start()'s connect() is a
+        // no-op while the socket is alive, and refreshLiveSubscriptions()
+        // never re-subscribes while the fresh user has no circles — so
+        // the old account's streams would keep arriving. Tear them all
+        // down; start() reconnects fresh below.
+        await closeChat()
+        liveFilters.removeAll()
+        await realtime.disconnect()
+    }
+
+    /// Deletes this device's push-token row for the CURRENT user, while
+    /// the session JWT is still valid. device_tokens has no foreign key
+    /// to auth.users, so neither sign-out nor the relay's account
+    /// deletion removes the row: without this, the relay keeps sending
+    /// the old account's pushes to this device forever (re-registering
+    /// under the new user id adds a second row — it never cleans up the
+    /// first). Best-effort: a failure here must not block sign-out.
+    /// Call BEFORE auth.signOut().
+    private func dropPushTokenRow() async {
+        guard SupabaseConfig.isConfigured, let userId = await auth.userId else { return }
+        try? await client.delete("device_tokens", matching: ["user_id": "eq.\(userId.uuidString)"])
     }
 
     /// Deletes every local object. Used on sign-out so a fresh identity
