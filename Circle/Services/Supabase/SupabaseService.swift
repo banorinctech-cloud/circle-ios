@@ -350,6 +350,40 @@ final class SupabaseService: ObservableObject {
         await start(displayName: myDisplayName)
     }
 
+    /// Apple sign-in from the onboarding screen (Welcome to Circle).
+    /// Signs in with a fresh grant — a returning user gets their
+    /// original account and circles back; a new user gets an
+    /// Apple-linked account — then resolves the display name BEFORE
+    /// anything upserts a profile, so an existing server display name
+    /// is never clobbered with "" or "You" (start() upserts whatever
+    /// name it is given, and the audit already flagged that).
+    /// Precedence: `preferredName` (the name typed in onboarding, else
+    /// Apple's fullName) → the existing server profile's display_name.
+    /// Returns the resolved name, or nil when none is available. On nil
+    /// the session stays signed in but start() is NOT run — the caller
+    /// keeps the user on onboarding to type a name; tapping Continue
+    /// then runs start() with that name (MainTabView's .task), so the
+    /// profile is only ever upserted under a real name.
+    func signInWithAppleFromOnboarding(idToken: String, nonce: String,
+                                       preferredName: String?) async throws -> String? {
+        try await auth.signInWithApple(idToken: idToken, nonce: nonce)
+        isAnonymousUser = await auth.isAnonymous
+        sessionExpired = false
+        let trimmed = preferredName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmed.isEmpty && trimmed.lowercased() != "you" {
+            return trimmed
+        }
+        if let userId = await auth.userId {
+            let existing: [ProfileDTO] = (try? await client.get(
+                "profiles", query: ["id": "eq.\(userId.uuidString)"])) ?? []
+            if let serverName = existing.first?.display_name.trimmingCharacters(in: .whitespacesAndNewlines),
+               !serverName.isEmpty, serverName.lowercased() != "you" {
+                return serverName
+            }
+        }
+        return nil
+    }
+
     /// Permanently deletes the account via the relay (which holds the
     /// service_role key server-side). On success, wipes local data and
     /// starts over as a fresh anonymous user.

@@ -81,4 +81,53 @@ enum AppleSignInService {
         let digest = SHA256.hash(data: Data(input.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
     }
+
+    /// Outcome of extracting Apple's identity token from an
+    /// authorization result. The single implementation shared by
+    /// ProfileView and OnboardingView — no view carries its own copy.
+    enum AppleTokenExtraction {
+        /// Ready to send to Supabase. `fullName` is Apple's given +
+        /// family name, sent only on first authorization (nil otherwise).
+        case token(idToken: String, nonce: String, fullName: String?)
+        /// The user dismissed the Apple sheet. Nothing was sent; no error.
+        case canceled
+        /// A display-ready message (nonce mismatch etc.). Show as-is.
+        case message(String)
+        /// The authorization itself failed. The caller adds its own
+        /// "Couldn't …" wording around the underlying error.
+        case authorizationFailed(Error)
+    }
+
+    /// Extracts the identity token + raw nonce from an Apple
+    /// authorization result, resolving the raw nonce from the token's
+    /// own nonce claim (see resolveRawNonce). Returns `.canceled`
+    /// silently when the user dismissed the sheet.
+    static func extractToken(from result: Result<ASAuthorization, Error>) -> AppleTokenExtraction {
+        switch result {
+        case .success(let authorization):
+            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                  let tokenData = credential.identityToken,
+                  let idToken = String(data: tokenData, encoding: .utf8)
+            else { return .message("Couldn't read Apple's identity token. Nothing was sent.") }
+            let fullName = [credential.fullName?.givenName, credential.fullName?.familyName]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            switch resolveRawNonce(forIdentityToken: idToken) {
+            case .ok(let raw):
+                return .token(idToken: idToken, nonce: raw, fullName: fullName.isEmpty ? nil : fullName)
+            case .tokenHasNoNonce:
+                return .message("Apple's token had no nonce. Nothing was sent.")
+            case .unknownNonce(let claim, let pending):
+                return .message("Apple signed a nonce this app didn't generate (claim \(claim.prefix(8))…, \(pending) pending). Nothing was sent.")
+            case .unreadableToken:
+                return .message("Couldn't read Apple's identity token. Nothing was sent.")
+            }
+        case .failure(let error):
+            if let authError = error as? ASAuthorizationError, authError.code == .canceled {
+                return .canceled
+            }
+            return .authorizationFailed(error)
+        }
+    }
 }

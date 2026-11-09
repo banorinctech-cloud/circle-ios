@@ -53,6 +53,7 @@ struct CircleApp: App {
             Group {
                 if needsName {
                     OnboardingView()
+                        .environmentObject(supabase)
                 } else {
                     MainTabView()
                         .environmentObject(supabase)

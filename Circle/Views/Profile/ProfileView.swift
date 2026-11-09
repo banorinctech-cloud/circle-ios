@@ -289,34 +289,23 @@ struct ProfileView: View {
         .disabled(linkingApple)
     }
 
-    /// Extracts the identity token from an Apple authorization result.
-    /// The raw nonce is resolved from the token's own nonce claim, so the
-    /// value sent to Supabase is by construction the preimage of what
-    /// Apple signed — no @State carry across the Apple sheet.
-    /// Returns nil (silently) when the user dismissed the sheet.
-    private func appleIDToken(from result: Result<ASAuthorization, Error>) -> (idToken: String, nonce: String)? {
-        switch result {
-        case .success(let authorization):
-            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
-                  let tokenData = credential.identityToken,
-                  let idToken = String(data: tokenData, encoding: .utf8)
-            else { return nil }
-            switch AppleSignInService.resolveRawNonce(forIdentityToken: idToken) {
-            case .ok(let raw):
-                return (idToken, raw)
-            case .tokenHasNoNonce:
-                appleLinkError = "Apple's token had no nonce. Nothing was sent."
-            case .unknownNonce(let claim, let pending):
-                appleLinkError = "Apple signed a nonce this app didn't generate (claim \(claim.prefix(8))…, \(pending) pending). Nothing was sent."
-            case .unreadableToken:
-                appleLinkError = "Couldn't read Apple's identity token. Nothing was sent."
-            }
+    /// Extracts the identity token via the shared helper
+    /// (AppleSignInService.extractToken — the one implementation) and
+    /// maps the outcome to an (idToken, nonce) pair, surfacing failures
+    /// in appleLinkError. `action` is the verb for the failure prefix
+    /// ("link" / "restore"). Returns nil when there is nothing to send
+    /// (canceled, or an error was shown).
+    private func appleIDToken(from result: Result<ASAuthorization, Error>, action: String) -> (idToken: String, nonce: String)? {
+        switch AppleSignInService.extractToken(from: result) {
+        case .token(let idToken, let nonce, _):
+            return (idToken, nonce)
+        case .canceled:
             return nil
-        case .failure(let error):
-            if let authError = error as? ASAuthorizationError, authError.code == .canceled {
-                return nil
-            }
-            appleLinkError = "Couldn't link your Apple ID. \(error.localizedDescription)"
+        case .message(let text):
+            appleLinkError = text
+            return nil
+        case .authorizationFailed(let error):
+            appleLinkError = "Couldn't \(action) your Apple ID. \(error.localizedDescription)"
             return nil
         }
     }
@@ -327,7 +316,7 @@ struct ProfileView: View {
         appleLinkError = nil
         defer { linkingApple = false }
         do {
-            guard let (idToken, nonce) = appleIDToken(from: result) else { return }
+            guard let (idToken, nonce) = appleIDToken(from: result, action: "restore") else { return }
             try await supabase.restoreAppleSession(idToken: idToken, nonce: nonce)
         } catch {
             appleLinkError = "Couldn't restore your session. \(error.localizedDescription)"
@@ -339,7 +328,7 @@ struct ProfileView: View {
         appleLinkError = nil
         defer { linkingApple = false }
         do {
-            guard let (idToken, nonce) = appleIDToken(from: result) else { return }
+            guard let (idToken, nonce) = appleIDToken(from: result, action: "link") else { return }
             try await supabase.linkOrRestoreApple(idToken: idToken, nonce: nonce)
         } catch {
             appleLinkError = "Couldn't link your Apple ID. \(error.localizedDescription)"
