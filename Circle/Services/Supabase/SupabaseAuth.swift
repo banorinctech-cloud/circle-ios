@@ -77,6 +77,7 @@ actor SupabaseAuth {
     private struct ErrorBody: Decodable {
         var error: String?
         var error_code: String?
+        var error_description: String?
         var msg: String?
         var message: String?
     }
@@ -337,8 +338,11 @@ actor SupabaseAuth {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let err = try? SupabaseJSON.decoder.decode(ErrorBody.self, from: data)
-            let text = err?.msg ?? err?.message ?? err?.error ?? "auth failed"
-            let message = [err?.error_code, text].compactMap { $0 }.joined(separator: ": ")
+            let text = err?.msg ?? err?.message ?? err?.error_description ?? err?.error ?? "auth failed"
+            let message = [err?.error_code ?? err?.error, text]
+                .compactMap { $0 }
+                .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+                .joined(separator: ": ")
             throw SupabaseError.http(status: status, message: message)
         }
         do {

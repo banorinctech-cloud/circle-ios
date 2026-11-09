@@ -17,7 +17,6 @@ struct ProfileView: View {
     @State private var renameError = false
     @State private var linkingApple = false
     @State private var appleLinkError: String?
-    @State private var appleNonce: String?
     @State private var confirmingSignOut = false
     @State private var signingOut = false
     @State private var confirmingDelete = false
@@ -272,7 +271,6 @@ struct ProfileView: View {
             .signIn,
             onRequest: { request in
                 let nonce = AppleSignInService.makeNonce()
-                appleNonce = nonce.raw
                 request.requestedScopes = [.fullName, .email]
                 request.nonce = nonce.hashed
             },
@@ -292,16 +290,28 @@ struct ProfileView: View {
     }
 
     /// Extracts the identity token from an Apple authorization result.
+    /// The raw nonce is resolved from the token's own nonce claim, so the
+    /// value sent to Supabase is by construction the preimage of what
+    /// Apple signed — no @State carry across the Apple sheet.
     /// Returns nil (silently) when the user dismissed the sheet.
     private func appleIDToken(from result: Result<ASAuthorization, Error>) -> (idToken: String, nonce: String)? {
         switch result {
         case .success(let authorization):
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
                   let tokenData = credential.identityToken,
-                  let idToken = String(data: tokenData, encoding: .utf8),
-                  let nonce = appleNonce
+                  let idToken = String(data: tokenData, encoding: .utf8)
             else { return nil }
-            return (idToken, nonce)
+            switch AppleSignInService.resolveRawNonce(forIdentityToken: idToken) {
+            case .ok(let raw):
+                return (idToken, raw)
+            case .tokenHasNoNonce:
+                appleLinkError = "Apple's token had no nonce. Nothing was sent."
+            case .unknownNonce(let claim, let pending):
+                appleLinkError = "Apple signed a nonce this app didn't generate (claim \(claim.prefix(8))…, \(pending) pending). Nothing was sent."
+            case .unreadableToken:
+                appleLinkError = "Couldn't read Apple's identity token. Nothing was sent."
+            }
+            return nil
         case .failure(let error):
             if let authError = error as? ASAuthorizationError, authError.code == .canceled {
                 return nil
