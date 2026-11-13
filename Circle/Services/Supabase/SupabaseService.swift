@@ -158,6 +158,21 @@ struct JoinCircleResult: Decodable {
     var circle_name: String?
 }
 
+struct CreateCircleParams: Encodable {
+    var p_id: UUID
+    var p_name: String
+    var p_detail: String
+    var p_color_hex: String
+    var p_invite_policy: String
+    var p_visibility: String
+    var p_require_approval: Bool
+    var p_member_id: UUID
+    var p_member_name: String
+    var p_member_handle: String
+    var p_invite_code: String?
+}
+struct CreateCircleResult: Decodable { var status: String }
+
 /// A pending request to join a private circle with approval turned on.
 struct JoinRequestDTO: Codable, Identifiable {
     var id: UUID
@@ -1255,6 +1270,22 @@ final class SupabaseService: ObservableObject {
             // Preserve ownership: claim created_by only for circles I own or
             // that have no owner yet — never steal another owner's circle.
             let owner = circle.ownerId ?? me
+
+            // Brand-new circle (no owner recorded yet): create the circle AND
+            // my owner membership in ONE server-side transaction.
+            if circle.ownerId == nil, let me {
+                guard let mine = localOwnerMember(for: circle, me: me) else { return }
+                let _: CreateCircleResult = try await client.rpc(
+                    "create_circle",
+                    CreateCircleParams(
+                        p_id: circle.id, p_name: circle.name, p_detail: circle.detail,
+                        p_color_hex: circle.colorHex, p_invite_policy: circle.invitePolicy,
+                        p_visibility: circle.visibility,
+                        p_require_approval: circle.requireApproval,
+                        p_member_id: mine.id, p_member_name: mine.name,
+                        p_member_handle: mine.handle, p_invite_code: circle.inviteCode))
+            }
+
             let circleDTO = CircleDTO(id: circle.id, name: circle.name, detail: circle.detail,
                                       color_hex: circle.colorHex, created_by: owner,
                                       invite_policy: circle.invitePolicy,
@@ -1264,10 +1295,12 @@ final class SupabaseService: ObservableObject {
             let _: CircleDTO = try await client.upsert("circles", circleDTO)
             // Reflect ownership locally so invite gating works immediately.
             if circle.ownerId == nil { circle.ownerId = owner }
+            // If I own this circle, my own row must exist locally with my userId.
+            if let me, owner == me { _ = localOwnerMember(for: circle, me: me) }
+
             // Merge first: pull remote members into the local list BEFORE
             // pushing. A stale local list must never delete legitimate
-            // remote members (e.g. people who joined via invite link while
-            // this device's filter didn't cover the circle).
+            // remote members.
             let remote: [CircleMemberDTO]? = try await client.get(
                 "circle_members",
                 query: ["circle_id": "eq.\(circle.id.uuidString)"])
@@ -1276,6 +1309,19 @@ final class SupabaseService: ObservableObject {
             }
             try? ctx.save()
             await dedupeMembers(of: circle, in: ctx)
+
+            // upsertLocalMember merges a remote row for a linked user into a
+            // local row with a DIFFERENT id. Push such rows under the server's
+            // id so they update in place — with the (circle_id, user_id) unique
+            // index a second insert for the same person would be rejected.
+            var remoteIDByUser: [UUID: UUID] = [:]
+            for row in remote ?? [] {
+                if let uid = row.user_id, remoteIDByUser[uid] == nil {
+                    remoteIDByUser[uid] = row.id
+                }
+            }
+            var adoptedRemoteIDs = Set<UUID>()
+
             for member in circle.members {
                 member.handle = cleanHandle(member.handle)
                 // The owner's row always syncs as owner — a stale local role
@@ -1285,7 +1331,9 @@ final class SupabaseService: ObservableObject {
                     role = "owner"
                     member.role = "owner"
                 }
-                let dto = CircleMemberDTO(id: member.id, circle_id: circle.id,
+                let wireID = member.userId.flatMap { remoteIDByUser[$0] } ?? member.id
+                if wireID != member.id { adoptedRemoteIDs.insert(wireID) }
+                let dto = CircleMemberDTO(id: wireID, circle_id: circle.id,
                                           user_id: member.userId, name: member.name,
                                           handle: member.handle, role: role,
                                           added_by_user_id: member.addedByUserId,
@@ -1294,7 +1342,8 @@ final class SupabaseService: ObservableObject {
             }
             // Delete-missing is only safe now that local is complete:
             // anything remote-but-not-local was deliberately removed here.
-            let localIDs = Set(circle.members.map { $0.id })
+            // Rows adopted above are local in everything but id — keep them.
+            let localIDs = Set(circle.members.map { $0.id }).union(adoptedRemoteIDs)
             for row in remote ?? [] where !localIDs.contains(row.id) {
                 try? await client.delete("circle_members",
                                          matching: ["id": "eq.\(row.id.uuidString)"])
@@ -1303,7 +1352,7 @@ final class SupabaseService: ObservableObject {
             // at launch — resubscribe so joins to this circle stream in live.
             await refreshLiveSubscriptions()
         } catch {
-            // Offline: stays local-only for now.
+            reportSyncFailure("“\(circle.name)”", error)
         }
     }
 
@@ -1376,7 +1425,7 @@ final class SupabaseService: ObservableObject {
             }
             await refreshLiveSubscriptions()
         } catch {
-            // Offline: stays local-only for now.
+            reportSyncFailure("“\(event.title)”", error)
         }
     }
 
@@ -1731,6 +1780,36 @@ final class SupabaseService: ObservableObject {
     /// The creator must always be a member of their own circles — without
     /// this, invite joins are invisible to the creator and the circle
     /// vanishes from fresh installs (pulls are membership-based).
+    /// Offline is normal and stays quiet. A server rejection is surfaced
+    /// through joinNotice (already shown as an alert by the UI).
+    private func reportSyncFailure(_ what: String, _ error: Error) {
+        if error is URLError { return }
+        if let se = error as? SupabaseError, case .http(let status, _) = se, status == 0 { return }
+        guard joinNotice == nil else { return }   // one alert at a time
+        joinNotice = "Couldn't save \(what) to the server. \(error.localizedDescription)"
+    }
+
+    /// Ensures my own local member row exists in `circle`, carries my userId,
+    /// and is the owner row. Local only; the caller syncs.
+    private func localOwnerMember(for circle: CircleGroup, me: UUID) -> CircleMember? {
+        guard let container else { return nil }
+        let ctx = container.mainContext
+        let mine: CircleMember
+        if let existing = circle.members.first(where: { $0.userId == me || $0.isMe }) {
+            mine = existing
+        } else {
+            mine = CircleMember(name: myDisplayName, userId: me, isMe: true, circleGroup: circle)
+            ctx.insert(mine)
+            circle.members.append(mine)
+        }
+        mine.userId = me
+        mine.isMe = true
+        mine.role = "owner"
+        mine.handle = cleanHandle(mine.handle)
+        try? ctx.save()
+        return mine
+    }
+
     func ensureMyMembership(in circle: CircleGroup) async {
         guard let container else { return }
         let ctx = container.mainContext
@@ -1752,11 +1831,22 @@ final class SupabaseService: ObservableObject {
         var myRole = mine.role
         if circle.ownerId == nil || circle.ownerId == me { myRole = "owner" }
         mine.role = myRole
-        let dto = CircleMemberDTO(id: mine.id, circle_id: circle.id, user_id: me,
+        // If the server already has my row under a different id, update THAT
+        // row in place (the unique index rejects a second row for me).
+        let remoteMine: [CircleMemberDTO] = (try? await client.get(
+            "circle_members",
+            query: ["circle_id": "eq.\(circle.id.uuidString)",
+                    "user_id": "eq.\(me.uuidString)"])) ?? []
+        let wireID = remoteMine.first?.id ?? mine.id
+        let dto = CircleMemberDTO(id: wireID, circle_id: circle.id, user_id: me,
                                   name: mine.name, handle: mine.handle, role: myRole,
                                   added_by_user_id: mine.addedByUserId,
                                   added_by_name: mine.addedByName)
-        let _: CircleMemberDTO? = try? await client.upsert("circle_members", dto)
+        do {
+            let _: CircleMemberDTO = try await client.upsert("circle_members", dto)
+        } catch {
+            reportSyncFailure("your membership in “\(circle.name)”", error)
+        }
     }
 
     private func upsertLocalCircle(_ dto: CircleDTO, in ctx: ModelContext) {

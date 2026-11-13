@@ -244,9 +244,14 @@ private struct GuestRow: View {
         return circles.filter { invited.contains($0.id) }
     }
 
-    /// Circles the server would accept a vouch into (see canVouch).
+    /// Circles where Vouch is offered for THIS row: I'm allowed to vouch
+    /// there (canVouch) AND this guest isn't me and isn't already a member
+    /// of that circle. Empty list => the button is hidden.
     private var vouchableCircles: [CircleGroup] {
-        invitedCircles.filter { supabase.canVouch(into: $0) }
+        invitedCircles.filter { circle in
+            supabase.canVouch(into: circle)
+                && viewModel.canOfferVouch(rsvp, into: circle, myUserId: supabase.myUserId)
+        }
     }
 
     var body: some View {
@@ -271,22 +276,19 @@ private struct GuestRow: View {
                 }
             }
             Spacer()
-            if !rsvp.vouched && !vouchableCircles.isEmpty {
+            if !vouchableCircles.isEmpty {
                 Button("Vouch") { showingVouchPicker = true }
                     .font(.caption.bold())
                     .buttonStyle(.bordered)
             }
         }
         .confirmationDialog("Vouch \(rsvp.guestName) into a circle", isPresented: $showingVouchPicker) {
-            // Only circles the server would accept the vouch in: ones I
-            // manage, or public-policy circles I'm a member of. Offering
-            // the rest would create a local-only member that never syncs.
             ForEach(vouchableCircles) { circle in
                 Button(circle.name) {
-                    viewModel.vouch(rsvp, into: circle, context: modelContext,
-                                    addedByUserId: supabase.myUserId,
-                                    addedByName: viewModel.myName)
-                    Task { await supabase.syncCircle(circle) }
+                    let added = viewModel.vouch(rsvp, into: circle, context: modelContext,
+                                                addedByUserId: supabase.myUserId,
+                                                addedByName: viewModel.myName)
+                    if added { Task { await supabase.syncCircle(circle) } }
                 }
             }
             Button("Cancel", role: .cancel) {}
