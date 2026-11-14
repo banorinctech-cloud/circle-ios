@@ -105,14 +105,8 @@ struct CircleDetailView: View {
 
             Section {
                 HStack(spacing: 14) {
-                    Circle()
-                        .fill(Color(hex: circle.colorHex))
-                        .frame(width: 56, height: 56)
-                        .overlay {
-                            Text(String(circle.name.prefix(1)).uppercased())
-                                .font(.title2.bold())
-                                .foregroundStyle(.white)
-                        }
+                    CircleThumbnail(name: circle.name, colorHex: circle.colorHex,
+                                    photoURL: circle.photoURL, size: 56)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(circle.name)
                             .font(.title3.bold())
@@ -394,6 +388,7 @@ struct CircleDetailView: View {
 private struct PrivacySection: View {
     let circle: CircleGroup
     @EnvironmentObject private var supabase: SupabaseService
+    @State private var showingPublicInviteConfirm = false
 
     var body: some View {
         Section("Privacy") {
@@ -438,6 +433,14 @@ private struct PrivacySection: View {
                 Text("Any member").tag("public")
             }
             .pickerStyle(.segmented)
+            .alert("Make invites public?", isPresented: $showingPublicInviteConfirm) {
+                Button("Make public") {
+                    Task { await supabase.setInvitePolicy("public", for: circle) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Anyone in this circle will be able to invite new people instantly — you won't approve each invite. You can switch back to private anytime.")
+            }
             Text(circle.invitePolicy == "private"
                  ? "Only you and your admins can invite people to this circle."
                  : "Anyone in the circle can invite new people.")
@@ -460,10 +463,19 @@ private struct PrivacySection: View {
         )
     }
 
+    /// Private -> public is held behind a confirmation; the stored policy
+    /// is unchanged until "Make public" is tapped, so the picker snaps
+    /// back to private on cancel. Public -> private applies immediately.
     private var policyBinding: Binding<String> {
         Binding(
             get: { circle.invitePolicy },
-            set: { newValue in Task { await supabase.setInvitePolicy(newValue, for: circle) } }
+            set: { newValue in
+                if newValue == "public" && circle.invitePolicy == "private" {
+                    showingPublicInviteConfirm = true
+                } else {
+                    Task { await supabase.setInvitePolicy(newValue, for: circle) }
+                }
+            }
         )
     }
 }

@@ -1,9 +1,20 @@
 import SwiftData
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// Forwards APNs lifecycle events to PushNotifications.
 final class CircleAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        // Must be set before launch finishes so a tap that cold-starts the
+        // app is delivered to didReceive.
+        UNUserNotificationCenter.current().delegate = PushNotifications.shared
+        return true
+    }
+
     func application(
         _ application: UIApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
@@ -22,6 +33,7 @@ final class CircleAppDelegate: NSObject, UIApplicationDelegate {
 @main
 struct CircleApp: App {
     @UIApplicationDelegateAdaptor(CircleAppDelegate.self) private var appDelegate
+    @Environment(\.scenePhase) private var scenePhase
     let container: ModelContainer = {
         let schema = Schema([
             CircleGroup.self,
@@ -68,6 +80,12 @@ struct CircleApp: App {
                 // Works during onboarding too: the invite is held and
                 // drained once start() finishes after the name is set.
                 Task { await supabase.handleInviteURL(url) }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // Pushes set the badge to 1; clear it when the app is opened.
+                if phase == .active {
+                    Task { try? await UNUserNotificationCenter.current().setBadgeCount(0) }
+                }
             }
         }
         .modelContainer(container)

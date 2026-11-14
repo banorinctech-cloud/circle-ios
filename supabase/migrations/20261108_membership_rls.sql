@@ -247,7 +247,7 @@ create policy circle_members_delete on public.circle_members for delete to authe
 
 -- 7) events and invites
 create policy events_select on public.events for select to authenticated
-  using (public.can_see_event(id));
+  using (created_by = (select auth.uid()) or public.can_see_event(id));
 create policy events_insert on public.events for insert to authenticated
   with check (created_by = (select auth.uid()));
 create policy events_update on public.events for update to authenticated

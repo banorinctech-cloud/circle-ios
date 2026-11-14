@@ -1,7 +1,9 @@
+import PhotosUI
 import SwiftData
 import SwiftUI
+import UIKit
 
-/// Create or edit a circle, including its member roster.
+/// Create or edit a circle, including its photo and member roster.
 struct CircleFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -15,6 +17,10 @@ struct CircleFormView: View {
     @State private var invitePolicy: String
     @State private var memberNames: [String]
     @State private var newMemberName = ""
+    @State private var showingPublicConfirm = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var pickedPhotoData: Data?
+    @State private var photoReadFailed = false
 
     private let palette = ["#2B6BA3", "#7C3AED", "#DB2777", "#059669", "#EA580C", "#CA8A04"]
 
@@ -32,12 +38,23 @@ struct CircleFormView: View {
     }
 
     /// Only the owner may change who can invite (otherwise any member
-    /// could flip a private circle to public). Always allowed when creating.
+    /// could flip a private circle to public) or the circle photo.
+    /// Always allowed when creating.
     private var canEditPolicy: Bool {
         guard let circle else { return true }
         guard let myId = circle.members.first(where: { $0.isMe })?.userId else { return false }
         guard let ownerId = circle.ownerId else { return true }
         return ownerId == myId
+    }
+
+    /// Saving an existing private circle with the picker on public.
+    private var isSwitchingToPublic: Bool {
+        guard let circle else { return false }
+        return circle.invitePolicy == "private" && invitePolicy == "public"
+    }
+
+    private var hasPhoto: Bool {
+        pickedPhotoData != nil || circle?.photoURL != nil
     }
 
     var body: some View {
@@ -48,6 +65,18 @@ struct CircleFormView: View {
             }
 
             if canEditPolicy {
+                Section("Photo") {
+                    HStack(spacing: 14) {
+                        photoPreview
+                        PhotosPicker(selection: $photoItem, matching: .images) {
+                            Text(hasPhoto ? "Change photo" : "Choose photo")
+                        }
+                    }
+                    Text("Shown instead of the letter in lists and on the circle page.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Who can invite") {
                     Picker("Invites", selection: $invitePolicy) {
                         Text("Only me (Private)").tag("private")
@@ -106,9 +135,55 @@ struct CircleFormView: View {
                 Button("Cancel") { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { save() }
-                    .disabled(!isValid)
+                Button("Save") {
+                    if isSwitchingToPublic {
+                        showingPublicConfirm = true
+                    } else {
+                        save()
+                    }
+                }
+                .disabled(!isValid)
             }
+        }
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self) {
+                    pickedPhotoData = data
+                } else {
+                    photoReadFailed = true
+                }
+                photoItem = nil
+            }
+        }
+        .alert("Couldn't read that photo", isPresented: $photoReadFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Try a different one.")
+        }
+        .alert("Make invites public?", isPresented: $showingPublicConfirm) {
+            Button("Make public") { save() }
+            Button("Cancel", role: .cancel) {
+                // Leave the circle private: put the picker back too, so a
+                // later Save doesn't silently carry the change.
+                invitePolicy = circle?.invitePolicy ?? "private"
+            }
+        } message: {
+            Text("Anyone in this circle will be able to invite new people instantly — you won't approve each invite. You can switch back to private anytime.")
+        }
+    }
+
+    @ViewBuilder
+    private var photoPreview: some View {
+        if let data = pickedPhotoData, let image = UIImage(data: data) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 56, height: 56)
+                .clipShape(Circle())
+        } else {
+            CircleThumbnail(name: name.isEmpty ? "?" : name, colorHex: colorHex,
+                            photoURL: circle?.photoURL, size: 56)
         }
     }
 
@@ -148,13 +223,22 @@ struct CircleFormView: View {
             savedCircle = newCircle
         }
         try? modelContext.save()
+        let photoData = pickedPhotoData
         dismiss()
         Task {
-            // The creator must be a member of their own circle, or invite
-            // joins stay invisible to them and the circle is unfindable
-            // after reinstalls (all pulls are membership-based).
-            await supabase.ensureMyMembership(in: savedCircle)
+            // Create/update the circle on the server FIRST (create_circle makes
+            // the circle and my owner membership atomically); only then make
+            // sure my membership is healthy. The reverse order pushed an owner
+            // row for a circle the server didn't have yet and was rejected.
             await supabase.syncCircle(savedCircle)
+            await supabase.ensureMyMembership(in: savedCircle)
+            if let photoData {
+                do {
+                    try await supabase.uploadCirclePhoto(photoData, for: savedCircle)
+                } catch {
+                    supabase.joinNotice = "Couldn't save the circle photo. \(error.localizedDescription)"
+                }
+            }
         }
     }
 }

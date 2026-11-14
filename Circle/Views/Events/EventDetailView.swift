@@ -17,6 +17,7 @@ struct EventDetailView: View {
     @State private var showingGuestNamePrompt = false
     @State private var wrongCodeScanned = false
     @State private var showingDeleteConfirm = false
+    @State private var showingEditEvent = false
 
     init(event: Event) {
         self.event = event
@@ -153,6 +154,15 @@ struct EventDetailView: View {
                 onCancel: { showingScanner = false }
             )
         }
+        .sheet(isPresented: $showingEditEvent, onDismiss: {
+            // Location/coordinates may have changed: restart geofence monitoring.
+            locationService.stopMonitoring(event: event)
+            locationService.startMonitoring(event: event)
+        }) {
+            NavigationStack {
+                CreateEventView(event: event)
+            }
+        }
         .alert("Guest name", isPresented: $showingGuestNamePrompt) {            TextField("Name", text: $guestName)
             Button("Check in") {
                 let name = guestName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -180,7 +190,8 @@ struct EventDetailView: View {
         }
         .toolbar {
             if supabase.canManageEvent(event) {
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("Edit") { showingEditEvent = true }
                     Menu {
                         Button("Delete event", role: .destructive) {
                             showingDeleteConfirm = true

@@ -138,6 +138,9 @@ struct CircleDTO: Codable, Identifiable {
     var require_approval: Bool = false
     /// Rotating invite code; nil = classic open link.
     var invite_code: String? = nil
+
+    /// Public URL of the circle's thumbnail (circle-photos bucket); nil = letter disc.
+    var photo_url: String? = nil
 }
 
 struct CircleMemberDTO: Codable {
@@ -156,6 +159,13 @@ struct CircleMemberDTO: Codable {
 struct JoinCircleResult: Decodable {
     var status: String // joined | requested | not_found | invalid_code
     var circle_name: String?
+}
+
+/// A destination carried by a tapped push notification.
+struct PushRoute: Equatable, Identifiable {
+    let id = UUID()
+    var circleID: UUID?
+    var eventID: UUID?
 }
 
 struct CreateCircleParams: Encodable {
@@ -532,6 +542,10 @@ final class SupabaseService: ObservableObject {
     @Published var sessionExpired = false
     /// Set after an invite link is opened; the UI shows it as an alert.
     @Published var joinNotice: String?
+    /// Set when the user taps a push; a view consumes it and navigates.
+    @Published var pendingRoute: PushRoute?
+    /// Shown in Profile > Notifications: whether this device's push token reached the server.
+    @Published var pushStatus = "Waiting for token…"
     /// The local user's profile photo URL, loaded at startup.
     @Published var myAvatarURL: URL?
     /// The local user's auth id. Views use it for role gates that mirror
@@ -561,7 +575,11 @@ final class SupabaseService: ObservableObject {
     /// I'm a member of means "created here before owner tracking" and
     /// counts as mine.
     func canManageEvent(_ event: Event) -> Bool {
-        guard let me = myUserId else { return false }
+        isEventManager(event, me: myUserId)
+    }
+
+    private func isEventManager(_ event: Event, me: UUID?) -> Bool {
+        guard let me else { return false }
         if event.createdBy == me { return true }
         return event.invites.contains { invite in
             guard let circle = invite.circleGroup,
@@ -659,6 +677,9 @@ final class SupabaseService: ObservableObject {
             await pullMyEvents()
             await fetchMemberAvatars()
             await refreshLiveSubscriptions()
+            if let cached = PushNotifications.shared.lastToken {
+                await registerDeviceToken(cached)   // new identity => re-register
+            }
             sessionExpired = false
         } catch {
             // A rejected Apple-linked session must surface as expired (with
@@ -731,6 +752,34 @@ final class SupabaseService: ObservableObject {
         }
         myAvatarURL = cacheBusted
         return cacheBusted
+    }
+
+    /// Uploads a circle thumbnail (256px JPEG) to the public `circle-photos`
+    /// bucket and records its URL on the circle. Owner-only (UI gating plus
+    /// the storage policy). Throws a descriptive error.
+    func uploadCirclePhoto(_ imageData: Data, for circle: CircleGroup) async throws {
+        guard syncEnabled else {
+            throw SupabaseError.http(status: 0, message: "Sync is disabled (offline or startup failed)")
+        }
+        guard let thumb = thumbnailJPEG(imageData) else {
+            throw SupabaseError.http(status: 0, message: "Could not decode image data (\(imageData.count) bytes)")
+        }
+        // The storage policy checks circle ownership, so the circle must
+        // exist on the server first.
+        if circle.ownerId == nil { await syncCircle(circle) }
+        guard circle.ownerId != nil else {
+            throw SupabaseError.http(status: 0, message: "The circle isn't saved to the server yet. Try again in a moment.")
+        }
+        let url = try await client.uploadFile(
+            bucket: "circle-photos", path: "\(circle.id.uuidString).jpg",
+            data: thumb, contentType: "image/jpeg")
+        // Same overwrite path every time: cache-bust the URL (milliseconds).
+        var comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        comps?.queryItems = [URLQueryItem(name: "t",
+            value: String(Int(Date().timeIntervalSince1970 * 1000)))]
+        circle.photoURL = (comps?.url ?? url).absoluteString
+        try? container?.mainContext.save()
+        await syncCircle(circle)
     }
 
     /// Refreshes local member thumbnail URLs from the profiles table.
@@ -1000,8 +1049,16 @@ final class SupabaseService: ObservableObject {
     /// Registers this device's APNs token so the push relay knows where to
     /// send notifications. Replaces any prior tokens for this user, which
     /// also handles reinstalls cleanly.
+    /// Registers this device's APNs token so the push relay knows where to
+    /// send notifications. Replaces any prior tokens for this user, which
+    /// also handles reinstalls cleanly. The token is also cached in
+    /// PushNotifications and re-registered after start() so a new identity
+    /// (sign-out, Apple restore) gets pushes without a relaunch.
     func registerDeviceToken(_ token: String) async {
-        guard syncEnabled, let userId = await auth.userId else { return }
+        guard syncEnabled, let userId = await auth.userId else {
+            pushStatus = "Waiting to connect — will retry"
+            return
+        }
         let uid = userId.uuidString
         try? await client.delete("device_tokens", matching: ["user_id": "eq.\(uid)"])
         struct TokenDTO: Codable {
@@ -1010,7 +1067,53 @@ final class SupabaseService: ObservableObject {
             var platform: String
         }
         let dto = TokenDTO(user_id: userId, device_token: token, platform: "ios")
-        let _: TokenDTO? = try? await client.insert("device_tokens", dto)
+        do {
+            let _: TokenDTO = try await client.insert("device_tokens", dto)
+            pushStatus = "Registered (…\(token.suffix(6)))"
+        } catch {
+            pushStatus = "Token upload failed: \(error.localizedDescription)"
+        }
+    }
+
+    /// Asks the relay to push a test notification to THIS user's devices and
+    /// returns a plain-language result (token count, Apple's response).
+    func sendTestPush() async -> String {
+        struct TestPushResult: Decodable {
+            var ok: Bool?
+            var tokens: Int?
+            var sent: Int?
+            var results: [String]?
+            var apns: String?
+            var error: String?
+        }
+        guard SupabaseConfig.isConfigured else { return "Not configured." }
+        do {
+            let token = try await auth.accessToken()
+            var request = URLRequest(url: RelayConfig.baseURL.appendingPathComponent("test-push"))
+            request.httpMethod = "POST"
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let r = try? JSONDecoder().decode(TestPushResult.self, from: data)
+            guard status == 200, let r else {
+                return "Relay answered HTTP \(status). \(r?.error ?? "")"
+            }
+            if (r.tokens ?? 0) == 0 {
+                return "The relay has no push token for you yet (\(pushStatus)). Relaunch the app, or check notification permission."
+            }
+            let detail = (r.results ?? []).joined(separator: ", ")
+            return "Devices: \(r.tokens ?? 0), delivered to Apple: \(r.sent ?? 0) (\(r.apns ?? "?")). Apple said: \(detail). A banner should arrive within seconds."
+        } catch {
+            return "Couldn't reach the push relay: \(error.localizedDescription)"
+        }
+    }
+
+    /// Called when the user taps a push; the relevant list view navigates.
+    func handlePushTap(circleId: String?, eventId: String?) {
+        let route = PushRoute(circleID: circleId.flatMap(UUID.init(uuidString:)),
+                              eventID: eventId.flatMap(UUID.init(uuidString:)))
+        guard route.circleID != nil || route.eventID != nil else { return }
+        pendingRoute = route
     }
 
     /// Cancels a realtime subscription (e.g. when leaving the album view).
@@ -1286,12 +1389,17 @@ final class SupabaseService: ObservableObject {
                         p_member_handle: mine.handle, p_invite_code: circle.inviteCode))
             }
 
+            // Only the owner's device writes the photo column, so a stale
+            // copy elsewhere can never revert a newer photo. Nil is omitted
+            // from the upsert, leaving the server value untouched.
+            let writesPhoto = (me != nil && owner == me)
             let circleDTO = CircleDTO(id: circle.id, name: circle.name, detail: circle.detail,
                                       color_hex: circle.colorHex, created_by: owner,
                                       invite_policy: circle.invitePolicy,
                                       visibility: circle.visibility,
                                       require_approval: circle.requireApproval,
-                                      invite_code: circle.inviteCode)
+                                      invite_code: circle.inviteCode,
+                                      photo_url: writesPhoto ? circle.photoURL : nil)
             let _: CircleDTO = try await client.upsert("circles", circleDTO)
             // Reflect ownership locally so invite gating works immediately.
             if circle.ownerId == nil { circle.ownerId = owner }
@@ -1371,19 +1479,31 @@ final class SupabaseService: ObservableObject {
 
     /// Upserts the event plus its invites and RSVPs, deleting remote rows
     /// that no longer exist locally.
+    /// Upserts the event, its invites and my view of the RSVPs.
+    /// Server rules: events_update and event_invites_write need
+    /// can_manage_event; rsvps only need can_see_event. So the events row and
+    /// the invites are written ONLY by managers, while RSVPs are always
+    /// written. Non-managers never delete other members' rows.
     func syncEvent(_ event: Event) async {
         guard syncEnabled, let container else { return }
         let me = await auth.userId
         do {
-            let dto = EventDTO(
-                id: event.id, title: event.title, details: event.details,
-                starts_at: event.startsAt, ends_at: event.endsAt,
-                location_name: event.locationName, latitude: event.latitude,
-                longitude: event.longitude, geofence_radius: event.geofenceRadius,
-                plus_ones_allowed: event.plusOnesAllowed,
-                admission_code: event.admissionCode,
-                recurrence: event.recurrence.rawValue, created_by: me)
-            let _: EventDTO = try await client.upsert("events", dto)
+            // createdBy == nil: an event created on this device before
+            // myUserId was known. Treat as mine so a brand-new event is never
+            // left unwritten; the server still decides.
+            let canManage = event.createdBy == nil || isEventManager(event, me: me)
+
+            if canManage {
+                let dto = EventDTO(
+                    id: event.id, title: event.title, details: event.details,
+                    starts_at: event.startsAt, ends_at: event.endsAt,
+                    location_name: event.locationName, latitude: event.latitude,
+                    longitude: event.longitude, geofence_radius: event.geofenceRadius,
+                    plus_ones_allowed: event.plusOnesAllowed,
+                    admission_code: event.admissionCode,
+                    recurrence: event.recurrence.rawValue, created_by: me)
+                let _: EventDTO = try await client.upsert("events", dto)
+            }
             await dedupeRSVPs(of: event)
             // Merge remote invites/RSVPs into local first — a stale local
             // list must never delete rows created by other members.
@@ -1396,13 +1516,17 @@ final class SupabaseService: ObservableObject {
                 "rsvps", query: ["event_id": "eq.\(eid)"])) ?? []
             for row in remoteRSVPs { await upsertLocalRSVP(row, in: ctx) }
             try? ctx.save()
-            for invite in event.invites {
-                guard let circle = invite.circleGroup else { continue }
-                let dto = EventInviteDTO(id: invite.id, event_id: event.id,
-                                         circle_id: circle.id, invited_by: me,
-                                         invited_at: invite.invitedAt)
-                let _: EventInviteDTO = try await client.upsert("event_invites", dto)
+
+            if canManage {
+                for invite in event.invites {
+                    guard let circle = invite.circleGroup else { continue }
+                    let dto = EventInviteDTO(id: invite.id, event_id: event.id,
+                                             circle_id: circle.id, invited_by: me,
+                                             invited_at: invite.invitedAt)
+                    let _: EventInviteDTO = try await client.upsert("event_invites", dto)
+                }
             }
+            // RSVPs: always, for every member.
             for rsvp in event.rsvps {
                 let dto = RSVPDTO(id: rsvp.id, event_id: event.id, user_id: rsvp.userId,
                                   guest_name: rsvp.guestName, status: rsvp.status.rawValue,
@@ -1411,17 +1535,29 @@ final class SupabaseService: ObservableObject {
                                   vouched: rsvp.vouched, responded_at: rsvp.respondedAt)
                 let _: RSVPDTO = try await client.upsert("rsvps", dto)
             }
+
             // Delete-missing is only safe after the merge above: anything
             // remote-but-not-local was deliberately removed on this device.
-            let localInviteIDs = Set(event.invites.map { $0.id })
-            for row in remoteInvites where !localInviteIDs.contains(row.id) {
-                try? await client.delete("event_invites",
-                                         matching: ["id": "eq.\(row.id.uuidString)"])
-            }
             let localRSVPIDs = Set(event.rsvps.map { $0.id })
-            for row in remoteRSVPs where !localRSVPIDs.contains(row.id) {
-                try? await client.delete("rsvps",
-                                         matching: ["id": "eq.\(row.id.uuidString)"])
+            if canManage {
+                let localInviteIDs = Set(event.invites.map { $0.id })
+                for row in remoteInvites where !localInviteIDs.contains(row.id) {
+                    try? await client.delete("event_invites",
+                                             matching: ["id": "eq.\(row.id.uuidString)"])
+                }
+                for row in remoteRSVPs where !localRSVPIDs.contains(row.id) {
+                    try? await client.delete("rsvps",
+                                             matching: ["id": "eq.\(row.id.uuidString)"])
+                }
+            } else if let me {
+                // Non-manager: NEVER delete other members' RSVPs (rsvps_delete
+                // would let a null-user guest row go). Only prune stale
+                // duplicates of MY OWN RSVP, which RLS allows (user_id = me).
+                for row in remoteRSVPs
+                where !localRSVPIDs.contains(row.id) && row.user_id == me {
+                    try? await client.delete("rsvps",
+                                             matching: ["id": "eq.\(row.id.uuidString)"])
+                }
             }
             await refreshLiveSubscriptions()
         } catch {
@@ -1477,9 +1613,38 @@ final class SupabaseService: ObservableObject {
             for dto in invites { upsertLocalInvite(dto, in: ctx) }
             for dto in rsvps { await upsertLocalRSVP(dto, in: ctx) }
             try? ctx.save()
+            // Heal: an RSVP of mine that exists locally but not on the server
+            // (e.g. it was rejected by the old build). Push just that row.
+            await pushMyMissingRSVPs(remote: rsvps, eventIDs: eventIDs, me: me, ctx: ctx)
         } catch {
             // Offline: keep whatever is cached locally.
         }
+    }
+
+    private func pushMyMissingRSVPs(remote: [RSVPDTO], eventIDs: Set<UUID>,
+                                    me: UUID, ctx: ModelContext) async {
+        let events = (try? ctx.fetch(FetchDescriptor<Event>())) ?? []
+        for event in events where eventIDs.contains(event.id) {
+            guard let mine = event.rsvps.first(where: {
+                $0.userId == me || isMyGuestName($0.guestName) }),
+                  mine.status != .none else { continue }
+            let hasRemote = remote.contains {
+                $0.event_id == event.id && ($0.user_id == me || isMyGuestName($0.guest_name))
+            }
+            guard !hasRemote else { continue }
+            mine.userId = me
+            let dto = RSVPDTO(id: mine.id, event_id: event.id, user_id: me,
+                              guest_name: mine.guestName, status: mine.status.rawValue,
+                              plus_one_count: mine.plusOneCount,
+                              plus_one_names: mine.plusOneNames,
+                              vouched: mine.vouched, responded_at: mine.respondedAt)
+            do {
+                let _: RSVPDTO = try await client.upsert("rsvps", dto)
+            } catch {
+                reportSyncFailure("your RSVP for “\(event.title)”", error)
+            }
+        }
+        try? ctx.save()
     }
 
     // MARK: - check-ins (shared attendance)
@@ -1814,6 +1979,18 @@ final class SupabaseService: ObservableObject {
         guard let container else { return }
         let ctx = container.mainContext
         guard let me = await auth.userId else { return }
+
+        // A circle with no recorded owner has never reached the server. Pushing
+        // an owner row now would be rejected (the circle row doesn't exist yet),
+        // so create it first: syncCircle's create_circle RPC makes the circle
+        // AND my owner membership in one transaction. If that fails offline, we
+        // simply return quietly; genuine server rejections are reported by
+        // syncCircle itself.
+        if circle.ownerId == nil {
+            await syncCircle(circle)
+            return
+        }
+
         let mine: CircleMember
         if let existing = circle.members.first(where: { $0.userId == me || $0.isMe }) {
             mine = existing
@@ -1829,7 +2006,7 @@ final class SupabaseService: ObservableObject {
         // My row keeps its role: owner when I own this circle, otherwise
         // whatever the server already assigned (admin/member).
         var myRole = mine.role
-        if circle.ownerId == nil || circle.ownerId == me { myRole = "owner" }
+        if circle.ownerId == me { myRole = "owner" }
         mine.role = myRole
         // If the server already has my row under a different id, update THAT
         // row in place (the unique index rejects a second row for me).
@@ -1862,6 +2039,7 @@ final class SupabaseService: ObservableObject {
             existing.requireApproval = dto.require_approval
             existing.inviteCode = dto.invite_code
             existing.ownerId = dto.created_by
+            existing.photoURL = dto.photo_url
         } else {
             ctx.insert(CircleGroup(id: dto.id, name: dto.name,
                                    detail: dto.detail, colorHex: dto.color_hex,
@@ -1869,7 +2047,8 @@ final class SupabaseService: ObservableObject {
                                    visibility: dto.visibility,
                                    requireApproval: dto.require_approval,
                                    inviteCode: dto.invite_code,
-                                   ownerId: dto.created_by))
+                                   ownerId: dto.created_by,
+                                   photoURL: dto.photo_url))
         }
     }
 

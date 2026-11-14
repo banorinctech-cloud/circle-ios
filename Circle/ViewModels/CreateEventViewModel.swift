@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// Form state + validation for the create-event flow.
+/// Form state + validation for the create/edit-event flow.
 @Observable
 final class CreateEventViewModel {
     var title = ""
@@ -15,7 +15,29 @@ final class CreateEventViewModel {
     var plusOnesAllowed = true
     var recurrence: Recurrence = .none
     var selectedCircleIDs: Set<UUID> = []
+    /// Circles already invited when editing: shown as on and locked.
+    var lockedCircleIDs: Set<UUID> = []
     var errorMessage: String?
+
+    init() {}
+
+    /// Pre-fills the form from an existing event.
+    init(editing event: Event) {
+        title = event.title
+        details = event.details
+        startsAt = event.startsAt
+        endsAt = event.endsAt
+        locationName = event.locationName
+        let hasCoordinates = event.latitude != 0 || event.longitude != 0
+        latitudeText = hasCoordinates ? String(event.latitude) : ""
+        longitudeText = hasCoordinates ? String(event.longitude) : ""
+        geofenceRadius = event.geofenceRadius
+        plusOnesAllowed = event.plusOnesAllowed
+        recurrence = event.recurrence
+        let invited = Set(event.invites.compactMap { $0.circleGroup?.id })
+        selectedCircleIDs = invited
+        lockedCircleIDs = invited
+    }
 
     var isValid: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -23,9 +45,8 @@ final class CreateEventViewModel {
             && !selectedCircleIDs.isEmpty
     }
 
-    /// Persists the event plus one invite per selected circle.
-    /// Returns the new event, or nil and sets `errorMessage`.
-    func save(context: ModelContext) -> Event? {
+    /// Sets `errorMessage` and returns false when the form is invalid.
+    private func validate() -> Bool {
         guard isValid else {
             if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 errorMessage = "Give your event a title."
@@ -34,8 +55,15 @@ final class CreateEventViewModel {
             } else {
                 errorMessage = "The end time must be after the start time."
             }
-            return nil
+            return false
         }
+        return true
+    }
+
+    /// Persists the event plus one invite per selected circle.
+    /// Returns the new event, or nil and sets `errorMessage`.
+    func save(context: ModelContext) -> Event? {
+        guard validate() else { return nil }
         let latitude = Double(latitudeText) ?? 0
         let longitude = Double(longitudeText) ?? 0
         let event = Event(
@@ -51,7 +79,45 @@ final class CreateEventViewModel {
             recurrence: recurrence
         )
         context.insert(event)
-        for circleID in selectedCircleIDs {
+        addInvites(for: selectedCircleIDs, to: event, context: context)
+        do {
+            try context.save()
+            return event
+        } catch {
+            errorMessage = "Couldn't save the event. Try again."
+            return nil
+        }
+    }
+
+    /// Applies the form to an EXISTING event (same id, RSVPs, chat, photos
+    /// and costs stay untouched) and adds invites for newly selected
+    /// circles. Already-invited circles are never removed here.
+    /// Returns false and sets `errorMessage` on failure.
+    func apply(to event: Event, context: ModelContext) -> Bool {
+        guard validate() else { return false }
+        event.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        event.details = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        event.startsAt = startsAt
+        event.endsAt = endsAt
+        event.locationName = locationName.trimmingCharacters(in: .whitespacesAndNewlines)
+        event.latitude = Double(latitudeText) ?? 0
+        event.longitude = Double(longitudeText) ?? 0
+        event.geofenceRadius = geofenceRadius
+        event.plusOnesAllowed = plusOnesAllowed
+        event.recurrence = recurrence
+        let alreadyInvited = Set(event.invites.compactMap { $0.circleGroup?.id })
+        addInvites(for: selectedCircleIDs.subtracting(alreadyInvited), to: event, context: context)
+        do {
+            try context.save()
+            return true
+        } catch {
+            errorMessage = "Couldn't save your changes. Try again."
+            return false
+        }
+    }
+
+    private func addInvites(for circleIDs: Set<UUID>, to event: Event, context: ModelContext) {
+        for circleID in circleIDs {
             let id = circleID
             let descriptor = FetchDescriptor<CircleGroup>(
                 predicate: #Predicate { $0.id == id }
@@ -62,14 +128,8 @@ final class CreateEventViewModel {
                 event.invites.append(invite)
             }
         }
-        do {
-            try context.save()
-            return event
-        } catch {
-            errorMessage = "Couldn't save the event. Try again."
-            return nil
-        }
     }
+
     /// Next top of the hour from now.
     private static func nextTopOfHour() -> Date {
         let cal = Calendar.current

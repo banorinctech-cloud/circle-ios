@@ -22,6 +22,9 @@ final class CircleGroup {
     /// Rotating invite code. When set, the invite link/QR must carry it;
     /// rotating it kills old QR codes and links. Nil = classic open link.
     var inviteCode: String? = nil
+    /// Public URL of the circle's thumbnail photo (circle-photos bucket,
+    /// cache-busted). Nil = show the colored letter disc.
+    var photoURL: String? = nil
 
     /// The shareable invite link for this circle. Encodes the current
     /// invite code when one is set.
@@ -48,7 +51,8 @@ final class CircleGroup {
         visibility: String = "private",
         requireApproval: Bool = false,
         inviteCode: String? = nil,
-        ownerId: UUID? = nil
+        ownerId: UUID? = nil,
+        photoURL: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -60,5 +64,6 @@ final class CircleGroup {
         self.requireApproval = requireApproval
         self.inviteCode = inviteCode
         self.ownerId = ownerId
+        self.photoURL = photoURL
     }
 }

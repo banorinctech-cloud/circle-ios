@@ -191,6 +191,8 @@ struct ProfileView: View {
                     }
                 }
 
+                NotificationsSection()
+
                 Section("About") {
                     HStack {
                         Text("Version")
@@ -506,5 +508,53 @@ private extension Bundle {
         let v = infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let b = infoDictionary?["CFBundleVersion"] as? String ?? "?"
         return "\(v) (\(b))"
+    }
+}
+
+/// Push diagnostics: permission, whether this device's token reached the
+/// server, and a button that sends a test push through the whole path.
+private struct NotificationsSection: View {
+    @EnvironmentObject private var supabase: SupabaseService
+    @State private var permission = "Checking…"
+    @State private var sending = false
+    @State private var result: String?
+
+    var body: some View {
+        Section("Notifications") {
+            HStack {
+                Text("Permission")
+                Spacer()
+                Text(permission).foregroundStyle(.secondary)
+            }
+            .task { permission = await PushNotifications.shared.permissionText() }
+            HStack(alignment: .top) {
+                Text("This device")
+                Spacer()
+                Text(supabase.pushStatus)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+            Button {
+                sending = true
+                Task {
+                    result = await supabase.sendTestPush()
+                    sending = false
+                }
+            } label: {
+                HStack {
+                    if sending { ProgressView().controlSize(.small) }
+                    Text(sending ? "Sending…" : "Send test notification")
+                }
+            }
+            .disabled(sending)
+            .alert("Test notification", isPresented: Binding(
+                get: { result != nil },
+                set: { if !$0 { result = nil } })
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(result ?? "")
+            }
+        }
     }
 }
