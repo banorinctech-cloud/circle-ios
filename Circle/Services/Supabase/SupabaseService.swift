@@ -2172,6 +2172,15 @@ final class SupabaseService: ObservableObject {
         if let existing = try? ctx.fetch(
             FetchDescriptor<RSVP>(predicate: #Predicate { $0.id == id })
         ).first {
+            // Last-write-wins: a local RSVP change (setRSVP stamps
+            // respondedAt = .now) must not be clobbered by the stale server
+            // row we are about to overwrite. Tie goes to remote so devices
+            // converge. When local is newer, keep it untouched — the upload
+            // loop in syncEvent pushes it to the server.
+            if existing.respondedAt > dto.responded_at {
+                reflectMyRSVP(existing, me: me)
+                return
+            }
             existing.guestName = dto.guest_name
             existing.status = RSVPStatus(rawValue: dto.status) ?? .none
             existing.plusOneCount = dto.plus_one_count
@@ -2190,6 +2199,12 @@ final class SupabaseService: ObservableObject {
         // Update it instead of duplicating.
         if let uid = dto.user_id,
            let match = event.rsvps.first(where: { $0.userId == uid || (isMyGuestName($0.guestName) && uid == me) }) {
+            // Last-write-wins, as above: a newer local change wins over
+            // the incoming server row.
+            if match.respondedAt > dto.responded_at {
+                reflectMyRSVP(match, me: me)
+                return
+            }
             match.guestName = dto.guest_name
             match.status = RSVPStatus(rawValue: dto.status) ?? .none
             match.plusOneCount = dto.plus_one_count
