@@ -389,6 +389,7 @@ private struct PrivacySection: View {
     let circle: CircleGroup
     @EnvironmentObject private var supabase: SupabaseService
     @State private var showingPublicInviteConfirm = false
+    @State private var showingPublicVisibilityConfirm = false
 
     var body: some View {
         Section("Privacy") {
@@ -397,9 +398,17 @@ private struct PrivacySection: View {
                 Text("Public").tag("public")
             }
             .pickerStyle(.segmented)
+            .alert("Make this circle public?", isPresented: $showingPublicVisibilityConfirm) {
+                Button("Make public") {
+                    Task { await supabase.setVisibility("public", for: circle) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your circle will show up in Discover for people nearby, and anyone with the invite link or QR code can join. You can switch back to private anytime.")
+            }
             Text(circle.visibility == "private"
                  ? "Invite-only. Only you and your admins can add people."
-                 : "Anyone with the invite link or QR code can join.")
+                 : "Anyone nearby can find it in Discover, and anyone with the invite link or QR code can join.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -449,10 +458,21 @@ private struct PrivacySection: View {
         }
     }
 
+    /// Private -> public is held behind a confirmation, like the invite
+    /// policy below: going public puts the circle in Discover, so it
+    /// must never happen from one accidental tap. The stored visibility
+    /// is unchanged until "Make public" is tapped, so the picker snaps
+    /// back to private on cancel. Public -> private applies immediately.
     private var visibilityBinding: Binding<String> {
         Binding(
             get: { circle.visibility },
-            set: { newValue in Task { await supabase.setVisibility(newValue, for: circle) } }
+            set: { newValue in
+                if newValue == "public" && circle.visibility == "private" {
+                    showingPublicVisibilityConfirm = true
+                } else {
+                    Task { await supabase.setVisibility(newValue, for: circle) }
+                }
+            }
         )
     }
 
