@@ -141,6 +141,13 @@ struct CircleDTO: Codable, Identifiable {
 
     /// Public URL of the circle's thumbnail (circle-photos bucket); nil = letter disc.
     var photo_url: String? = nil
+
+    /// Optional location set when the circle is created (Discover by distance).
+    /// Nil = no location; such circles are excluded from distance filtering.
+    /// Defaults keep rows written before the columns existed decodable.
+    var latitude: Double? = nil
+    var longitude: Double? = nil
+    var location_name: String? = nil
 }
 
 struct CircleMemberDTO: Codable {
@@ -180,6 +187,11 @@ struct CreateCircleParams: Encodable {
     var p_member_name: String
     var p_member_handle: String
     var p_invite_code: String?
+    /// Optional location; nil is omitted from the JSON body and the RPC
+    /// defaults (NULL) apply — the columns stay NULL for location-less circles.
+    var p_latitude: Double? = nil
+    var p_longitude: Double? = nil
+    var p_location_name: String? = nil
 }
 struct CreateCircleResult: Decodable { var status: String }
 
@@ -1386,20 +1398,29 @@ final class SupabaseService: ObservableObject {
                         p_visibility: circle.visibility,
                         p_require_approval: circle.requireApproval,
                         p_member_id: mine.id, p_member_name: mine.name,
-                        p_member_handle: mine.handle, p_invite_code: circle.inviteCode))
+                        p_member_handle: mine.handle, p_invite_code: circle.inviteCode,
+                        p_latitude: circle.latitude, p_longitude: circle.longitude,
+                        p_location_name: circle.locationName))
             }
 
             // Only the owner's device writes the photo column, so a stale
             // copy elsewhere can never revert a newer photo. Nil is omitted
             // from the upsert, leaving the server value untouched.
             let writesPhoto = (me != nil && owner == me)
+            // Location rides the same upsert, so edits to it sync back too.
+            // Caveat (same nil-omission rule as photo): clearing a location
+            // locally leaves the last server value in place — a cleared
+            // location only takes effect on the server once a new one is set.
             let circleDTO = CircleDTO(id: circle.id, name: circle.name, detail: circle.detail,
                                       color_hex: circle.colorHex, created_by: owner,
                                       invite_policy: circle.invitePolicy,
                                       visibility: circle.visibility,
                                       require_approval: circle.requireApproval,
                                       invite_code: circle.inviteCode,
-                                      photo_url: writesPhoto ? circle.photoURL : nil)
+                                      photo_url: writesPhoto ? circle.photoURL : nil,
+                                      latitude: circle.latitude,
+                                      longitude: circle.longitude,
+                                      location_name: circle.locationName)
             let _: CircleDTO = try await client.upsert("circles", circleDTO)
             // Reflect ownership locally so invite gating works immediately.
             if circle.ownerId == nil { circle.ownerId = owner }
@@ -2040,6 +2061,9 @@ final class SupabaseService: ObservableObject {
             existing.inviteCode = dto.invite_code
             existing.ownerId = dto.created_by
             existing.photoURL = dto.photo_url
+            existing.latitude = dto.latitude
+            existing.longitude = dto.longitude
+            existing.locationName = dto.location_name
         } else {
             ctx.insert(CircleGroup(id: dto.id, name: dto.name,
                                    detail: dto.detail, colorHex: dto.color_hex,
@@ -2048,7 +2072,10 @@ final class SupabaseService: ObservableObject {
                                    requireApproval: dto.require_approval,
                                    inviteCode: dto.invite_code,
                                    ownerId: dto.created_by,
-                                   photoURL: dto.photo_url))
+                                   photoURL: dto.photo_url,
+                                   latitude: dto.latitude,
+                                   longitude: dto.longitude,
+                                   locationName: dto.location_name))
         }
     }
 

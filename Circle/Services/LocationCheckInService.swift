@@ -76,3 +76,79 @@ final class LocationCheckInService: NSObject, CLLocationManagerDelegate {
         lastError = error.localizedDescription
     }
 }
+
+/// One-shot "where am I now" lookup for Discover filtering and the circle
+/// form's "Use my current location" button. Unlike LocationCheckInService
+/// (background region monitoring, Always authorization), this asks for
+/// When-In-Use only and stops after a single fix.
+@Observable
+final class OneShotLocationProvider: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+
+    var authorization: CLAuthorizationStatus = .notDetermined
+    /// Last fix, if one arrived.
+    var location: CLLocation?
+    /// Human-readable failure (denied, unavailable, timed out).
+    var error: String?
+    /// True while waiting on permission or a fix.
+    var requesting = false
+
+    private var awaitingFix = false
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        authorization = manager.authorizationStatus
+    }
+
+    /// Asks for When-In-Use permission if needed, then requests one fix.
+    /// Results arrive on `location` / `error`; `requesting` clears either way.
+    func requestLocation() {
+        location = nil
+        error = nil
+        requesting = true
+        switch manager.authorizationStatus {
+        case .notDetermined:
+            awaitingFix = true
+            manager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways:
+            manager.requestLocation()
+        case .denied, .restricted:
+            requesting = false
+            error = "Location access is off. Turn it on in Settings to use your current location."
+        @unknown default:
+            requesting = false
+            error = "Location isn't available on this device."
+        }
+    }
+
+    // MARK: - CLLocationManagerDelegate
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        authorization = manager.authorizationStatus
+        guard awaitingFix else { return }
+        awaitingFix = false
+        switch manager.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways:
+            manager.requestLocation()
+        case .denied, .restricted:
+            requesting = false
+            error = "Location access is off. Turn it on in Settings to use your current location."
+        default:
+            requesting = false
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let fix = locations.last else { return }
+        location = fix
+        // A transient failure can arrive before the fix; the fix wins.
+        error = nil
+        requesting = false
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        self.error = "Couldn't get your location. \(error.localizedDescription)"
+        requesting = false
+    }
+}

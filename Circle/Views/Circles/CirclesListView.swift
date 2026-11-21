@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftData
 import SwiftUI
 
@@ -52,6 +53,9 @@ struct CirclesListView: View {
     @State private var browseTab: BrowseTab = .mine
     @State private var publicCircles: [CircleDTO] = []
     @State private var loadingPublic = false
+    /// Discover radius in miles (set in Profile; default 25).
+    @AppStorage("circle.discoverRadiusMiles") private var discoverRadiusMiles = 25
+    @State private var locationProvider = OneShotLocationProvider()
 
     private enum BrowseTab {
         case mine, discover
@@ -61,6 +65,36 @@ struct CirclesListView: View {
     private var discoverable: [CircleDTO] {
         let mine = Set(circles.map { $0.id })
         return publicCircles.filter { !mine.contains($0.id) }
+    }
+
+    /// True once a fix has arrived and distance filtering is actually applied.
+    private var filteringActive: Bool { locationProvider.location != nil }
+
+    /// Discover rows with their distance when known. With a fix, only circles
+    /// that have a location and fall within the set radius are shown, nearest
+    /// first. Without a fix, everything shows unfiltered (see the note).
+    private var displayedDiscoverable: [(dto: CircleDTO, distanceMiles: Double?)] {
+        guard let me = locationProvider.location else {
+            return discoverable.map { ($0, nil) }
+        }
+        return discoverable.compactMap { dto in
+            guard let latitude = dto.latitude, let longitude = dto.longitude else { return nil }
+            let miles = CLLocation(latitude: latitude, longitude: longitude)
+                .distance(from: me) / 1609.34
+            guard miles <= Double(discoverRadiusMiles) else { return nil }
+            return (dto, miles)
+        }
+        .sorted { ($0.distanceMiles ?? 0) < ($1.distanceMiles ?? 0) }
+    }
+
+    /// Shown when distance filtering can't run (denied, or the fix failed) —
+    /// the list below is the unfiltered one. Hidden while a fix is still
+    /// being requested, so the note doesn't flash on every visit.
+    private var showLocationNote: Bool {
+        !filteringActive && !locationProvider.requesting
+            && (locationProvider.error != nil
+                || locationProvider.authorization == .denied
+                || locationProvider.authorization == .restricted)
     }
 
     var body: some View {
@@ -122,6 +156,7 @@ struct CirclesListView: View {
             }
             .task(id: browseTab) {
                 if browseTab == .discover {
+                    locationProvider.requestLocation()
                     await loadPublicCircles()
                 }
             }
@@ -174,40 +209,70 @@ struct CirclesListView: View {
             if loadingPublic {
                 ProgressView("Finding public circles…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if discoverable.isEmpty {
-                EmptyStateView(
-                    systemImage: "globe",
-                    title: "No public circles",
-                    subtitle: "When someone makes a circle public, it'll show up here."
-                )
-            } else {
-                List(discoverable) { dto in
-                    HStack(spacing: 12) {
-                        CircleThumbnail(name: dto.name, colorHex: dto.color_hex,
-                                        photoURL: dto.photo_url)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(dto.name)
-                                .font(.headline)
-                            if !dto.detail.isEmpty {
-                                Text(dto.detail)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
-                        }
-                        Spacer()
-                        Button("Join") {
-                            Task {
-                                await supabase.joinCircle(id: dto.id)
-                                await loadPublicCircles()
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    .padding(.vertical, 4)
+            } else if displayedDiscoverable.isEmpty {
+                if filteringActive, !discoverable.isEmpty {
+                    EmptyStateView(
+                        systemImage: "location.slash",
+                        title: "No public circles within \(discoverRadiusMiles) mi",
+                        subtitle: "Try a larger radius in Profile, or check back later."
+                    )
+                } else {
+                    EmptyStateView(
+                        systemImage: "globe",
+                        title: "No public circles",
+                        subtitle: "When someone makes a circle public, it'll show up here."
+                    )
                 }
-                .refreshable {
-                    await loadPublicCircles()
+            } else {
+                VStack(spacing: 0) {
+                    if showLocationNote {
+                        Text("Distance filtering needs location access — showing all public circles.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal)
+                            .padding(.vertical, 6)
+                    } else if filteringActive {
+                        Text("Within \(discoverRadiusMiles) mi of you")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal)
+                            .padding(.vertical, 6)
+                    }
+                    List(displayedDiscoverable, id: \.dto.id) { row in
+                        HStack(spacing: 12) {
+                            CircleThumbnail(name: row.dto.name, colorHex: row.dto.color_hex,
+                                            photoURL: row.dto.photo_url)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.dto.name)
+                                    .font(.headline)
+                                if !row.dto.detail.isEmpty {
+                                    Text(row.dto.detail)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                if let miles = row.distanceMiles {
+                                    Text(String(format: "%.1f mi", miles))
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Button("Join") {
+                                Task {
+                                    await supabase.joinCircle(id: row.dto.id)
+                                    await loadPublicCircles()
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .refreshable {
+                        await loadPublicCircles()
+                    }
                 }
             }
         }

@@ -25,6 +25,11 @@ final class CircleGroup {
     /// Public URL of the circle's thumbnail photo (circle-photos bucket,
     /// cache-busted). Nil = show the colored letter disc.
     var photoURL: String? = nil
+    /// Optional location set when the circle is created (Discover by distance).
+    /// Nil = no location; the circle is excluded from distance filtering.
+    var latitude: Double? = nil
+    var longitude: Double? = nil
+    var locationName: String? = nil
 
     /// The shareable invite link for this circle. Encodes the current
     /// invite code when one is set.
@@ -52,7 +57,10 @@ final class CircleGroup {
         requireApproval: Bool = false,
         inviteCode: String? = nil,
         ownerId: UUID? = nil,
-        photoURL: String? = nil
+        photoURL: String? = nil,
+        latitude: Double? = nil,
+        longitude: Double? = nil,
+        locationName: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -65,5 +73,8 @@ final class CircleGroup {
         self.inviteCode = inviteCode
         self.ownerId = ownerId
         self.photoURL = photoURL
+        self.latitude = latitude
+        self.longitude = longitude
+        self.locationName = locationName
     }
 }

@@ -6,6 +6,8 @@ import AuthenticationServices
 struct ProfileView: View {
     @EnvironmentObject private var supabase: SupabaseService
     @AppStorage("circle.displayName") private var displayName = "You"
+    /// Discover radius in miles (Discover by distance); default 25.
+    @AppStorage("circle.discoverRadiusMiles") private var discoverRadiusMiles = 25
     @Query(sort: \CircleGroup.name, order: .forward) private var circles: [CircleGroup]
     @Query private var events: [Event]
     @Query private var attendees: [Attendee]
@@ -192,6 +194,19 @@ struct ProfileView: View {
                 }
 
                 NotificationsSection()
+
+                Section("Discover") {
+                    Picker("Discover radius", selection: $discoverRadiusMiles) {
+                        Text("5 mi").tag(5)
+                        Text("10 mi").tag(10)
+                        Text("25 mi").tag(25)
+                        Text("50 mi").tag(50)
+                    }
+                    .pickerStyle(.segmented)
+                    Text("Discover only shows public circles within this distance of you. Circles without a location never appear there.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
                 Section("About") {
                     HStack {

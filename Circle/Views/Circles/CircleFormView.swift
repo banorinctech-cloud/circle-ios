@@ -1,3 +1,4 @@
+import CoreLocation
 import PhotosUI
 import SwiftData
 import SwiftUI
@@ -21,6 +22,16 @@ struct CircleFormView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var pickedPhotoData: Data?
     @State private var photoReadFailed = false
+    /// Optional location (Discover by distance). Coordinates come from
+    /// "Use my current location" or from geocoding the typed place name.
+    @State private var locationName: String
+    @State private var locationLatitude: Double?
+    @State private var locationLongitude: Double?
+    /// The place name the current coordinates belong to. When the user edits
+    /// the name away from this, the coordinates no longer match and the new
+    /// name is geocoded on save instead.
+    @State private var coordsName: String?
+    @State private var locationProvider = OneShotLocationProvider()
 
     private let palette = ["#2B6BA3", "#7C3AED", "#DB2777", "#059669", "#EA580C", "#CA8A04"]
 
@@ -31,6 +42,10 @@ struct CircleFormView: View {
         _colorHex = State(initialValue: circle?.colorHex ?? "#2B6BA3")
         _invitePolicy = State(initialValue: circle?.invitePolicy ?? "private")
         _memberNames = State(initialValue: circle?.members.map { $0.name } ?? [])
+        _locationName = State(initialValue: circle?.locationName ?? "")
+        _locationLatitude = State(initialValue: circle?.latitude)
+        _locationLongitude = State(initialValue: circle?.longitude)
+        _coordsName = State(initialValue: circle?.latitude != nil ? circle?.locationName : nil)
     }
 
     private var isValid: Bool {
@@ -62,6 +77,34 @@ struct CircleFormView: View {
             Section("Circle") {
                 TextField("Name (e.g. Family)", text: $name)
                 TextField("Description (optional)", text: $detail)
+            }
+
+            Section("Location") {
+                TextField("Place (e.g. Piedmont Park)", text: $locationName)
+                Button {
+                    locationProvider.requestLocation()
+                } label: {
+                    HStack {
+                        if locationProvider.requesting { ProgressView().controlSize(.small) }
+                        Text(locationProvider.requesting
+                             ? "Getting your location…"
+                             : "Use my current location")
+                    }
+                }
+                .disabled(locationProvider.requesting)
+                if let locationError = locationProvider.error {
+                    Text(locationError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+                if locationLatitude != nil, locationLongitude != nil {
+                    Text("Location set — Discover will show this circle to people nearby.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text("Optional — circles without a location don't appear in distance-filtered Discover.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             if canEditPolicy {
@@ -156,6 +199,23 @@ struct CircleFormView: View {
                 photoItem = nil
             }
         }
+        .onChange(of: locationProvider.location?.timestamp) { _, _ in
+            guard let fix = locationProvider.location else { return }
+            locationLatitude = fix.coordinate.latitude
+            locationLongitude = fix.coordinate.longitude
+            Task {
+                // Reverse-geocode the fix for the display name; a failure
+                // leaves a typed name alone and falls back to "Current location".
+                if let placemark = try? await CLGeocoder().reverseGeocodeLocation(fix).first {
+                    let display = placemark.name ?? placemark.locality ?? "Current location"
+                    locationName = display
+                    coordsName = display
+                } else if locationName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    locationName = "Current location"
+                    coordsName = "Current location"
+                }
+            }
+        }
         .alert("Couldn't read that photo", isPresented: $photoReadFailed) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -189,12 +249,25 @@ struct CircleFormView: View {
 
     private func save() {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedLocationName = locationName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Coordinates only count when they belong to the name being saved;
+        // otherwise the name is geocoded in the Task below. An empty name
+        // clears the location entirely. Location never blocks saving.
+        let hasLocationName = !trimmedLocationName.isEmpty
+        let coordsMatchName = hasLocationName && locationLatitude != nil
+            && coordsName == trimmedLocationName
+        let savedLatitude = coordsMatchName ? locationLatitude : nil
+        let savedLongitude = coordsMatchName ? locationLongitude : nil
+        let savedLocationName = hasLocationName ? trimmedLocationName : nil
         let savedCircle: CircleGroup
         if let circle {
             circle.name = trimmedName
             circle.detail = detail.trimmingCharacters(in: .whitespacesAndNewlines)
             circle.colorHex = colorHex
             circle.invitePolicy = invitePolicy
+            circle.latitude = savedLatitude
+            circle.longitude = savedLongitude
+            circle.locationName = savedLocationName
             // Remove members no longer listed.
             for member in circle.members where !memberNames.contains(member.name) {
                 modelContext.delete(member)
@@ -212,7 +285,10 @@ struct CircleFormView: View {
                 name: trimmedName,
                 detail: detail.trimmingCharacters(in: .whitespacesAndNewlines),
                 colorHex: colorHex,
-                invitePolicy: invitePolicy
+                invitePolicy: invitePolicy,
+                latitude: savedLatitude,
+                longitude: savedLongitude,
+                locationName: savedLocationName
             )
             modelContext.insert(newCircle)
             for memberName in memberNames {
@@ -226,6 +302,18 @@ struct CircleFormView: View {
         let photoData = pickedPhotoData
         dismiss()
         Task {
+            // A typed place name still needs coordinates: geocode it now so
+            // the server gets a real location. A failed geocode keeps the
+            // typed name with no coordinates — the circle still saves.
+            if savedCircle.locationName != nil, savedCircle.latitude == nil,
+               let locationText = savedCircle.locationName {
+                if let placemark = try? await CLGeocoder().geocodeAddressString(locationText).first,
+                   let fix = placemark.location {
+                    savedCircle.latitude = fix.coordinate.latitude
+                    savedCircle.longitude = fix.coordinate.longitude
+                    try? modelContext.save()
+                }
+            }
             // Create/update the circle on the server FIRST (create_circle makes
             // the circle and my owner membership atomically); only then make
             // sure my membership is healthy. The reverse order pushed an owner
