@@ -16,8 +16,15 @@ struct CircleFormView: View {
     @State private var detail: String
     @State private var colorHex: String
     @State private var invitePolicy: String
-    @State private var memberNames: [String]
-    @State private var newMemberName = ""
+    /// All local circles, for the member directory: people are picked from
+    /// other circles, never typed in as bare names.
+    @Query(sort: \CircleGroup.name, order: .forward) private var allCircles: [CircleGroup]
+    /// Members of the circle as shown in the form. userId is set for real
+    /// app users picked from the directory; nil only for placeholder rows
+    /// created before directory-only adding (they can be removed, never added).
+    @State private var formMembers: [FormMember]
+    /// Directory search text.
+    @State private var directorySearch = ""
     @State private var showingPublicConfirm = false
     @State private var photoItem: PhotosPickerItem?
     @State private var pickedPhotoData: Data?
@@ -35,13 +42,34 @@ struct CircleFormView: View {
 
     private let palette = ["#2B6BA3", "#7C3AED", "#DB2777", "#059669", "#EA580C", "#CA8A04"]
 
+    /// One member row in the form. id is the underlying CircleMember id for
+    /// existing rows, a fresh UUID for directory picks not yet saved.
+    private struct FormMember: Identifiable, Equatable {
+        var id: UUID
+        var userId: UUID?
+        var name: String
+        var handle: String
+        var avatarURL: String?
+    }
+
+    /// One real app user found in the member directory (other circles).
+    private struct DirectoryPerson: Identifiable {
+        var userId: UUID
+        var name: String
+        var handle: String
+        var avatarURL: String?
+        var id: UUID { userId }
+    }
+
     init(circle: CircleGroup? = nil) {
         self.circle = circle
         _name = State(initialValue: circle?.name ?? "")
         _detail = State(initialValue: circle?.detail ?? "")
         _colorHex = State(initialValue: circle?.colorHex ?? "#2B6BA3")
         _invitePolicy = State(initialValue: circle?.invitePolicy ?? "private")
-        _memberNames = State(initialValue: circle?.members.map { $0.name } ?? [])
+        _formMembers = State(initialValue: circle?.members.map {
+            FormMember(id: $0.id, userId: $0.userId, name: $0.name, handle: $0.handle, avatarURL: $0.avatarURL)
+        } ?? [])
         _locationName = State(initialValue: circle?.locationName ?? "")
         _locationLatitude = State(initialValue: circle?.latitude)
         _locationLongitude = State(initialValue: circle?.longitude)
@@ -70,6 +98,42 @@ struct CircleFormView: View {
 
     private var hasPhoto: Bool {
         pickedPhotoData != nil || circle?.photoURL != nil
+    }
+
+    /// My own Supabase user id, from my membership row in any local circle.
+    /// Nil on a fresh install with no circles yet (the directory is empty then).
+    private var myUserId: UUID? {
+        allCircles.flatMap(\.members).first(where: { $0.isMe })?.userId
+    }
+
+    /// The member directory: real app users (linked rows only) found in my
+    /// other circles, deduplicated by userId, excluding myself and anyone
+    /// already in this circle's member list.
+    private var directory: [DirectoryPerson] {
+        let alreadyAdded = Set(formMembers.compactMap { $0.userId })
+        var seen = Set<UUID>()
+        var people: [DirectoryPerson] = []
+        for circle in allCircles {
+            for member in circle.members {
+                guard let uid = member.userId, !member.isMe, uid != myUserId else { continue }
+                guard !alreadyAdded.contains(uid), !seen.contains(uid) else { continue }
+                seen.insert(uid)
+                people.append(DirectoryPerson(userId: uid, name: member.name,
+                                              handle: member.handle, avatarURL: member.avatarURL))
+            }
+        }
+        return people.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Directory matches for the current search text (whole directory when
+    /// the search is empty).
+    private var directoryMatches: [DirectoryPerson] {
+        let query = directorySearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return directory }
+        return directory.filter {
+            $0.name.localizedCaseInsensitiveContains(query)
+                || $0.handle.localizedCaseInsensitiveContains(query)
+        }
     }
 
     var body: some View {
@@ -154,20 +218,60 @@ struct CircleFormView: View {
             }
 
             Section("Members") {
-                ForEach(memberNames, id: \.self) { memberName in
-                    Text(memberName)
-                }
-                .onDelete { memberNames.remove(atOffsets: $0) }
-
-                HStack {
-                    TextField("Add member name", text: $newMemberName)
-                    Button("Add") {
-                        let trimmed = newMemberName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty, !memberNames.contains(trimmed) else { return }
-                        memberNames.append(trimmed)
-                        newMemberName = ""
+                ForEach(formMembers) { member in
+                    HStack(spacing: 12) {
+                        CircleThumbnail(name: member.name, colorHex: "#2B6BA3",
+                                        photoURL: member.avatarURL, size: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(member.name)
+                            if !member.handle.isEmpty {
+                                Text(member.handle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
-                    .disabled(newMemberName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .onDelete { formMembers.remove(atOffsets: $0) }
+
+                // Directory-only adding: pick a real person from your other
+                // circles. No free-text names — a typed name would create an
+                // unlinked placeholder row, which is what this replaces.
+                TextField("Search people from your circles", text: $directorySearch)
+                    .autocorrectionDisabled(true)
+                    .textInputAutocapitalization(.never)
+
+                if directory.isEmpty {
+                    Text("No one to add yet — people you share circles with will appear here. New people join with your invite link.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if directoryMatches.isEmpty {
+                    Text("No one in your circles matches that name.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(directoryMatches) { person in
+                        Button {
+                            formMembers.append(FormMember(id: UUID(), userId: person.userId,
+                                                          name: person.name, handle: person.handle,
+                                                          avatarURL: person.avatarURL))
+                            directorySearch = ""
+                        } label: {
+                            HStack(spacing: 12) {
+                                CircleThumbnail(name: person.name, colorHex: "#2B6BA3",
+                                                photoURL: person.avatarURL, size: 32)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(person.name)
+                                        .foregroundStyle(.primary)
+                                    if !person.handle.isEmpty {
+                                        Text(person.handle)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -268,14 +372,17 @@ struct CircleFormView: View {
             circle.latitude = savedLatitude
             circle.longitude = savedLongitude
             circle.locationName = savedLocationName
-            // Remove members no longer listed.
-            for member in circle.members where !memberNames.contains(member.name) {
+            // Remove members no longer listed (matched by row id, not name).
+            for member in circle.members where !formMembers.contains(where: { $0.id == member.id }) {
                 modelContext.delete(member)
             }
-            // Add new names.
-            let existing = Set(circle.members.map { $0.name })
-            for memberName in memberNames where !existing.contains(memberName) {
-                let member = CircleMember(name: memberName, circleGroup: circle)
+            // Add new members. Directory picks always carry a userId, so
+            // these are linked rows, never placeholders.
+            let existingIDs = Set(circle.members.map { $0.id })
+            for formMember in formMembers where !existingIDs.contains(formMember.id) {
+                let member = CircleMember(name: formMember.name, handle: formMember.handle,
+                                          userId: formMember.userId, avatarURL: formMember.avatarURL,
+                                          circleGroup: circle)
                 modelContext.insert(member)
                 circle.members.append(member)
             }
@@ -291,8 +398,10 @@ struct CircleFormView: View {
                 locationName: savedLocationName
             )
             modelContext.insert(newCircle)
-            for memberName in memberNames {
-                let member = CircleMember(name: memberName, circleGroup: newCircle)
+            for formMember in formMembers {
+                let member = CircleMember(name: formMember.name, handle: formMember.handle,
+                                          userId: formMember.userId, avatarURL: formMember.avatarURL,
+                                          circleGroup: newCircle)
                 modelContext.insert(member)
                 newCircle.members.append(member)
             }
