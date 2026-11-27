@@ -259,11 +259,7 @@ struct CircleDetailView: View {
                         }
                     } else {
                         Button("Leave circle", role: .destructive) {
-                            if isOwner && circle.members.contains(where: { !$0.isMe }) {
-                                showingTransferFirstAlert = true
-                            } else {
-                                showingLeaveConfirm = true
-                            }
+                            showingLeaveConfirm = true
                         }
                     }
                 } label: {

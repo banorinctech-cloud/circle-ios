@@ -35,6 +35,13 @@ struct MainTabView: View {
                 selectedTab = oldValue
             }
         }
+        // A tapped push carrying a route jumps to the Circles tab, where
+        // CirclesListView opens the event or circle (see consumeRoute).
+        .onChange(of: supabase.pendingRoute) { _, route in
+            if route != nil {
+                selectedTab = 0
+            }
+        }
         .sheet(isPresented: $showingCreate) {
             NavigationStack {
                 CreateEventView()

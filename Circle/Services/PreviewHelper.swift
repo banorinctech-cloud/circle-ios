@@ -18,7 +18,6 @@ enum PreviewHelper {
         ])
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         let container = try! ModelContainer(for: schema, configurations: [configuration])
-        SeedData.seed(container.mainContext)
         return container
     }
 }

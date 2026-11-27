@@ -44,7 +44,9 @@ struct CircleThumbnail: View {
 
 struct CirclesListView: View {
     @Query(sort: \CircleGroup.name, order: .forward) private var circles: [CircleGroup]
+
     @EnvironmentObject private var supabase: SupabaseService
+    @Environment(\.modelContext) private var modelContext
     @State private var path = NavigationPath()
     @State private var showingForm = false
     @State private var showingScanner = false
@@ -53,8 +55,10 @@ struct CirclesListView: View {
     @State private var browseTab: BrowseTab = .mine
     @State private var publicCircles: [CircleDTO] = []
     @State private var loadingPublic = false
+
     /// Discover radius in miles (set in Profile; default 25).
     @AppStorage("circle.discoverRadiusMiles") private var discoverRadiusMiles = 25
+
     @State private var locationProvider = OneShotLocationProvider()
 
     private enum BrowseTab {
@@ -117,6 +121,10 @@ struct CirclesListView: View {
             .navigationDestination(for: CircleGroup.self) { circle in
                 CircleDetailView(circle: circle)
             }
+            // Target for a tapped push that carries an event id (see consumeRoute).
+            .navigationDestination(for: Event.self) { event in
+                EventDetailView(event: event)
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
@@ -160,18 +168,54 @@ struct CirclesListView: View {
                     await loadPublicCircles()
                 }
             }
-            // A tapped push notification that targets a circle.
+            // A tapped push notification that targets a circle or an event.
             .onChange(of: supabase.pendingRoute) { _, route in consumeRoute(route) }
             .onAppear { consumeRoute(supabase.pendingRoute) }
         }
     }
 
     private func consumeRoute(_ route: PushRoute?) {
-        guard let route, route.eventID == nil, let circleID = route.circleID,
+        guard let route else { return }
+
+        // Event routes (event / chat / RSVP / reminder pushes) open the event.
+        if let eventID = route.eventID {
+            if let event = localEvent(id: eventID) {
+                openEvent(event)
+            } else {
+                // The push can arrive before the event has synced to this
+                // device: pull once, then retry. If it still isn't here,
+                // drop the route so it can't linger.
+                Task {
+                    await supabase.syncNow()
+                    if let event = localEvent(id: eventID) {
+                        openEvent(event)
+                    } else if supabase.pendingRoute == route {
+                        supabase.pendingRoute = nil
+                    }
+                }
+            }
+            return
+        }
+
+        // Circle-only routes (unchanged behavior).
+        guard let circleID = route.circleID,
               let circle = circles.first(where: { $0.id == circleID }) else { return }
         browseTab = .mine
         path = NavigationPath()
         path.append(circle)
+        supabase.pendingRoute = nil
+    }
+
+    private func localEvent(id: UUID) -> Event? {
+        var descriptor = FetchDescriptor<Event>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        return try? modelContext.fetch(descriptor).first
+    }
+
+    private func openEvent(_ event: Event) {
+        browseTab = .mine
+        path = NavigationPath()
+        path.append(event)
         supabase.pendingRoute = nil
     }
 
@@ -196,6 +240,7 @@ struct CirclesListView: View {
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
+                            Spacer()
                         }
                         .padding(.vertical, 4)
                     }

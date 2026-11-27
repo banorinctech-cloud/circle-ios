@@ -1,101 +1,68 @@
-# Circle — iOS App
+# Circle
 
-Native iOS app (SwiftUI) for **Circle**, the private community/event app:
-build circles of people, create events, RSVP, verify attendance by QR or
-geofence, share albums and chats, split costs.
+Circle is a small social app for planning things with a few close groups of people. You make a circle — family, your party crew, the work group — invite the people in it, and use it to plan events together: when and where, who's coming, who owes what, and what people said about it.
 
-- **Language:** Swift 5 · **UI:** SwiftUI · **Storage:** SwiftData
-- **Target:** iOS 17+ · **Built with:** Xcode 16
-- **Dependencies:** zero — stdlib + SwiftUI + SwiftData + AVFoundation +
-  CoreLocation + PhotosUI only.
+It's live on TestFlight: 1.0 (build 72). The December work is about finishing the app, not adding features: fixing the few rough edges that are left, then shipping.
 
-## Project layout
+## What it does
 
-```
-Circle.xcodeproj/          Xcode project (generated — see tools/)
-Circle/
-  CircleApp.swift           App entry + SwiftData container
-  Info.plist                Bundle config + privacy usage strings
-  Models/                   SwiftData models
-    Enums.swift             RSVPStatus, Recurrence, CheckInMethod
-    CircleGroup.swift       (named CircleGroup: `Circle` collides with SwiftUI.Circle)
-    CircleMember.swift
-    Event.swift
-    EventInvite.swift
-    RSVP.swift              RSVP = assumed attendance
-    Attendee.swift          verified presence (QR / geofence / manual)
-    ChatMessage.swift
-    EventPhoto.swift
-    Expense.swift
-  ViewModels/
-    CreateEventViewModel.swift
-    EventDetailViewModel.swift
-  Services/
-    QRCodeService.swift      CoreImage QR generation + QRCodeImageView
-    LocationCheckInService.swift  CLCircularRegion monitoring
-    CostSplitCalculator.swift     equal-split math
-    RecapService.swift       v1 placeholder (see below)
-    SeedData.swift           first-launch demo content
-    PreviewHelper.swift      in-memory container for #Preview
-  Views/
-    MainTabView.swift        Circles | Events | Create | Chat | Profile
-    Circles/                 list, detail, create/edit, member + shared history
-    Events/                  list, detail, create, RSVP, chat, album, costs,
-                             attendance, admission QR
-    QR/                      AVFoundation camera scanner (no dependencies)
-    Chat/                    all event chats
-    Profile/                 display name, stats, my circles
-    Shared/                  AvatarView, EmptyStateView, Color+Hex
-  Assets.xcassets/           App icon (concentric circles) + AccentColor
-tools/
-  gen_pbxproj.py             regenerates project.pbxproj from the source tree
-```
+- Circles. A circle is a group of people with a name, a short description, and a colour. Members are added by QR code, by invite code, or by an invite link. Circles are private by default; you can make one public, and public circles show up in Discover for people nearby.
+- Events. An event belongs to a circle, has a start and end time and a place, and invites everyone in the circle. Members RSVP — Going, Maybe, or Can't go — and can bring plus-ones.
+- Chat. Every event has a chat thread. Members see messages in real time.
+- Expenses. Members log what they paid for an event, and everyone can see who owes what.
+- Invites and joins. A circle can let any member invite people, or only the owner. If a circle turns on "Approve new members", join requests need an owner's approval first.
+- Push notifications. New events, RSVPs, chat messages, join requests, and reminders arrive as push notifications. Tapping one opens the event or the circle.
 
-## Build
+## How it works
 
-1. Open `Circle.xcodeproj` in Xcode 16+.
-2. Select the **Circle** target → **Signing & Capabilities**:
-   - Set **Team** to your Apple Developer team.
-   - Bundle ID is `com.banorinc.circle` (change if it collides).
-3. Pick an iPhone simulator (iOS 17+) and press **Run** (⌘R).
+Circle is a SwiftUI app backed by Supabase. On the device, SwiftData holds the local copy of circles, events, messages, expenses, and RSVPs. The server is the source of truth, and the app syncs on launch, on pull-to-refresh, and after every change.
 
-The app ships with demo content on first launch (a Family circle and a
-sample cookout) so TestFlight testers see a lived-in app. Delete it in-app
-or wipe via Settings → app → Delete App.
+- CircleApp.swift — the app entry point, sign-in, and launch flow.
+- MainTabView.swift — the five tabs: Circles, Events, Create, Chat, Profile.
+- CirclesListView.swift — my circles, public circles nearby, QR-code joining, and the route a tapped push notification takes (see "Push notifications" below).
+- CircleDetailView.swift — the circle page: members, events, invites, and privacy settings.
+- EventsListView.swift — all events across your circles, in one list.
+- EventDetailView.swift — one event: details, RSVP, chat, expenses.
+- RSVPControl.swift — the Going / Maybe / Can't go picker.
+- ProfileView.swift — your profile, app settings, and sign-out.
+- PushNotifications.swift — registers the device for push and handles incoming notifications.
+- SupabaseService.swift — all Supabase access: auth, sync, invites, join requests, and push.
+- SupabaseClient.swift — the Supabase client and the service configuration.
+- PreviewHelper.swift — the shared in-memory container used by Xcode previews.
+- SeedData.swift — deleted. First launch is empty; there is no demo content. See "Cleanup" below.
 
-### Regenerating the project file
+## Backend pieces
 
-If you add/remove source files, regenerate:
+- Supabase. Postgres, auth (Sign in with Apple and Google), and realtime. `SupabaseService` talks to it over the REST API.
+- Railway relay. Push notifications are sent by a small Python relay on Railway. Database triggers call a webhook, the relay checks the APNs credentials, and Apple delivers the notification. The relay expects a JSON webhook with `type`, `table`, `record`, and `old_record` fields.
+- Sync. `SupabaseService` keeps a local copy of everything in SwiftData, then pushes changes to Supabase and pulls the latest state on launch and on demand. Sync is bidirectional and offline-tolerant: changes made while offline are pushed when the connection returns.
 
-```bash
-python3 tools/gen_pbxproj.py
-```
+## Push notifications
 
-## TestFlight
+Push notifications are handled by two pieces:
 
-1. Set the Development Team (above) and bump **Marketing Version** if needed.
-2. **Product → Archive**, then **Distribute App → App Store Connect**.
-3. In App Store Connect, add the build to TestFlight and invite testers.
+1. `SupabaseService.handlePushTap(_:)` — turns an incoming notification into a route (event, or circle).
+2. `CirclesListView.consumeRoute` — opens that route. A route for an event opens `EventDetailView` on the Circles tab; a circle-only route opens the circle. If the event hasn't synced to this device yet, it pulls once and retries. If it's still not there, the route is dropped.
 
-Note: archiving requires a Mac with Xcode — this repo was scaffolded on
-Linux and has not been compiled. Open it in Xcode and fix any issues the
-compiler reports before archiving.
+Tapping a notification for an event you haven't answered shows the event page with the RSVP picker unanswered (nothing selected). Tapping a notification while the app is on another tab jumps to Circles first, then opens the event.
 
-## Privacy
+## Cleanup
 
-`Info.plist` declares why the app needs sensitive access:
+- `SeedData.swift` was deleted in the December cleanup. It inserted demo circles, events, and messages into Xcode previews, but the app ships with an empty first launch and no demo content. `PreviewHelper` builds an empty in-memory container for Xcode previews — it doesn't run in the app and creates no test data.
+- The project file is generated: after deleting a file, run `python3 tools/gen_pbxproj.py` to regenerate `Circle.xcodeproj/project.pbxproj` — never hand-edit it.
 
-- **Camera** — scanning admission QR codes at venues.
-- **Location (Always)** — geofence check-in when you arrive at a venue.
-- Photo library access uses the system photo picker (no direct access).
+## First launch
 
-## v1 placeholders / v2 roadmap
+First launch is empty: no demo circles, no demo events, no demo messages. The app asks you to sign in (Apple or Google) and then shows an empty Circles list with a "New circle" button. Everything in the app is created by real people — there is no seed data.
 
-- **Recap reels** — `RecapService` is a stub. Planned: `AVMutableComposition`
-  slideshow from event photos + `AVAssetExportSession` → shareable MP4.
-- **Recurring series** — recurrence is stored and badged; expanding a rule
-  into dated occurrences is future work.
-- **Backend sync** — all data is local (SwiftData). Multi-device sync,
-  invitations, and push notifications need a server component.
-- **Limited profiles** — member profiles show essentials + shared history;
-  the full privacy gating is UI-level in v1.
+## Development
+
+The app is built in Xcode with SwiftData. There's no local build script: open `Circle.xcodeproj` in Xcode and run it on a device or simulator. The project uses the SwiftData preview container (`PreviewHelper`) for previews.
+
+To run the app locally, you need:
+
+- A Supabase project (see `SupabaseClient.swift` for the URL and anon key)
+- The Railway relay running and reachable
+- A device or simulator with iOS 17 or later
+
+To test push notifications, send a test notification from Profile → Notifications. The result should say `Devices: 1, delivered to Apple: 1 (production). Apple said: 200 OK`. If it says `0 devices`, the device token hasn't been uploaded — sign out and sign back in, then try again.

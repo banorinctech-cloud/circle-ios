@@ -1,7 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// Segmented RSVP picker for the local user.
+/// Segmented RSVP picker for the local user. Nothing is selected until
+/// the user answers, so an unanswered event never looks like a "Maybe".
 struct RSVPControl: View {
     let event: Event
     let viewModel: EventDetailViewModel
@@ -9,17 +10,26 @@ struct RSVPControl: View {
     @EnvironmentObject private var supabase: SupabaseService
 
     var body: some View {
-        Picker("RSVP", selection: Binding(
-            get: { event.myRSVP == .none ? RSVPStatus.maybe : event.myRSVP },
-            set: {
-                viewModel.setRSVP($0, context: modelContext)
-                Task { await supabase.syncEvent(event) }
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("RSVP", selection: Binding(
+                get: { event.myRSVP == .none ? nil : event.myRSVP },
+                set: { newValue in
+                    if let newValue {
+                        viewModel.setRSVP(newValue, context: modelContext)
+                        Task { await supabase.syncEvent(event) }
+                    }
+                }
+            )) {
+                Text("Going").tag(RSVPStatus?.going)
+                Text("Maybe").tag(RSVPStatus?.maybe)
+                Text("Can't go").tag(RSVPStatus?.declined)
             }
-        )) {
-            Text("Going").tag(RSVPStatus.going)
-            Text("Maybe").tag(RSVPStatus.maybe)
-            Text("Can't go").tag(RSVPStatus.declined)
+            .pickerStyle(.segmented)
+            if event.myRSVP == .none {
+                Text("You haven't answered yet — tap to RSVP.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
-        .pickerStyle(.segmented)
     }
 }
