@@ -20,9 +20,9 @@ struct RSVPControl: View {
                     }
                 }
             )) {
-                Text("Going").tag(RSVPStatus?.going)
-                Text("Maybe").tag(RSVPStatus?.maybe)
-                Text("Can't go").tag(RSVPStatus?.declined)
+                Text("Going").tag(RSVPStatus?.some(.going))
+                Text("Maybe").tag(RSVPStatus?.some(.maybe))
+                Text("Can't go").tag(RSVPStatus?.some(.declined))
             }
             .pickerStyle(.segmented)
             if event.myRSVP == .none {
