@@ -62,3 +62,9 @@ Dashboard → Database → Webhooks → Create webhook, one per table
 - TestFlight builds use APNs **production** (`APNS_SANDBOX=false`), matching the app's `aps-environment` entitlement.
 - The relay never sees message bodies beyond the push preview (first 180 chars).
 - `device_tokens` rows are replaced on each app launch, so reinstalls don't leave dead tokens.
+- `GET /health` also reports `apns_key_id`, `apns_team_id`, `key_fingerprint_sha256`
+  (SHA-256 of the loaded key's public key — compare with
+  `openssl pkey -in AuthKey_<KEY_ID>.p8 -pubout -outform DER | openssl dgst -sha256`),
+  `ids_had_whitespace` (true if the Key/Team ID env vars had a pasted space or
+  newline — the code strips them), `started_at`, and `deployment_id`, so a
+  phone can prove which key and deployment the running relay is using.

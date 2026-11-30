@@ -18,6 +18,7 @@ Optional env:
   PORT                 default 8080
 """
 import base64
+import hashlib
 import json
 import os
 import threading
@@ -33,8 +34,16 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
-APNS_KEY_ID = os.environ["APNS_KEY_ID"]
-APNS_TEAM_ID = os.environ["APNS_TEAM_ID"]
+# A pasted trailing space/newline in Railway is invisible and makes Apple
+# reject the token (403 InvalidProviderToken). Strip the IDs and report
+# whether the raw values had whitespace, so /health can prove it.
+_APNS_KEY_ID_RAW = os.environ["APNS_KEY_ID"]
+_APNS_TEAM_ID_RAW = os.environ["APNS_TEAM_ID"]
+APNS_KEY_ID = _APNS_KEY_ID_RAW.strip()
+APNS_TEAM_ID = _APNS_TEAM_ID_RAW.strip()
+IDS_HAD_WHITESPACE = (
+    _APNS_KEY_ID_RAW != APNS_KEY_ID or _APNS_TEAM_ID_RAW != APNS_TEAM_ID
+)
 APNS_KEY_PATH = os.environ.get("APNS_KEY_PATH", "AuthKey.p8")
 APNS_SANDBOX = os.environ.get("APNS_SANDBOX", "false").lower() == "true"
 BUNDLE_ID = os.environ.get("BUNDLE_ID", "com.banorinc.circle")
@@ -42,6 +51,11 @@ WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
 PORT = int(os.environ.get("PORT", "8080"))
 REMINDER_MINUTES = int(os.environ.get("REMINDER_MINUTES", "60"))
 REMINDER_POLL_SECONDS = int(os.environ.get("REMINDER_POLL_SECONDS", "60"))
+
+# Process start time and Railway deployment id, reported on /health so a
+# phone can prove which deployment is actually running.
+STARTED_AT = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+DEPLOYMENT_ID = os.environ.get("RAILWAY_DEPLOYMENT_ID", "")
 
 APNS_HOST = "api.sandbox.push.apple.com" if APNS_SANDBOX else "api.push.apple.com"
 
@@ -196,6 +210,26 @@ def _load_apns_key():
         return serialization.load_pem_private_key(f.read(), password=None)
 
 
+def _key_fingerprint_sha256() -> str:
+    """SHA-256 of the loaded key's public key (SubjectPublicKeyInfo DER).
+
+    Matches `openssl pkey -in AuthKey_<KEY_ID>.p8 -pubout -outform DER |
+    openssl dgst -sha256` run against the .p8 file, so the fingerprint on
+    /health can be compared with the fingerprint of the file on disk.
+    Only a hash is ever exposed — never key material. Returns "" if the
+    key cannot be loaded.
+    """
+    try:
+        key = _load_apns_key()
+        der = key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        return hashlib.sha256(der).hexdigest()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _apns_jwt() -> str:
     now = int(time.time())
     if _jwt_cache.get("exp", 0) > now + 60:
@@ -259,7 +293,12 @@ def send_push(device_token: str, title: str, body: str,
             reason = r.json().get("reason", "")
         except Exception:  # noqa: BLE001
             reason = r.text[:100]
-        print(f"APNs {r.status_code} {reason} for {device_token[:8]}…")
+        print(f"APNs {r.status_code} {reason} for {device_token[:8]}… "
+              f"(kid={APNS_KEY_ID} team={APNS_TEAM_ID} "
+              f"fp={_key_fingerprint_sha256()[:12]}…)")
+        # A rejected token must never be reused: drop the cached JWT so the
+        # next send signs a fresh one instead of repeating the bad token.
+        _jwt_cache.clear()
         if r.status_code == 410 or reason in ("BadDeviceToken", "Unregistered"):
             _prune_token(device_token)
         return False, r.status_code, reason
@@ -442,11 +481,17 @@ class Handler(BaseHTTPRequestHandler):
                 key_ok = True
             except Exception:  # noqa: BLE001
                 key_ok = False
-            # Booleans and names only — never secrets.
+            # Booleans, ids and a public-key hash only — never secrets.
             return self._json(200, {
                 "ok": True, "service": "circle-push-relay",
                 "apns": "sandbox" if APNS_SANDBOX else "production",
                 "apns_key_loaded": key_ok,
+                "apns_key_id": APNS_KEY_ID,
+                "apns_team_id": APNS_TEAM_ID,
+                "key_fingerprint_sha256": _key_fingerprint_sha256(),
+                "ids_had_whitespace": IDS_HAD_WHITESPACE,
+                "started_at": STARTED_AT,
+                "deployment_id": DEPLOYMENT_ID,
                 "bundle_id": BUNDLE_ID,
                 "webhook_secret_set": bool(WEBHOOK_SECRET),
                 "reminder_minutes": REMINDER_MINUTES,
