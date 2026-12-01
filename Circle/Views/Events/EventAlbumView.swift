@@ -15,7 +15,7 @@ struct EventAlbumView: View {
     @State private var uploadingCount = 0
     @State private var uploadError: String?
 
-    private let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+    private let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
 
     init(event: Event) {
         self.event = event
@@ -37,7 +37,7 @@ struct EventAlbumView: View {
                 )
             } else {
                 ScrollView {
-                    LazyVGrid(columns: columns, spacing: 3) {
+                    LazyVGrid(columns: columns, spacing: 6) {
                         ForEach(photos) { photo in
                             Button {
                                 selectedPhoto = photo
@@ -46,11 +46,13 @@ struct EventAlbumView: View {
                             }
                         }
                     }
+                    .padding(.top, 8)
                 }
             }
         }
         .navigationTitle("Shared Album")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color(.systemBackground), for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 ZStack {
