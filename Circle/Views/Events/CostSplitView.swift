@@ -23,7 +23,7 @@ struct CostSplitView: View {
         self.event = event
         let eventID = event.id
         _expenses = Query(
-            filter: #Predicate<Expense> { $0.event?.id == eventID },
+            filter: #Predicate<Expense> { $0.eventId == eventID },
             sort: \Expense.paidAt,
             order: .reverse
         )

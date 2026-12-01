@@ -15,7 +15,7 @@ struct EventChatView: View {
         self.event = event
         let eventID = event.id
         _messages = Query(
-            filter: #Predicate<ChatMessage> { $0.event?.id == eventID },
+            filter: #Predicate<ChatMessage> { $0.eventId == eventID },
             sort: \ChatMessage.sentAt,
             order: .forward
         )

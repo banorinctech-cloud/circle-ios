@@ -50,6 +50,7 @@ struct CirclesListView: View {
     @State private var path = NavigationPath()
     @State private var showingForm = false
     @State private var showingScanner = false
+    @State private var showingJoinWithCode = false
     @State private var scanError: String?
     @State private var showingScanError = false
     @State private var browseTab: BrowseTab = .mine
@@ -138,6 +139,11 @@ struct CirclesListView: View {
                         } label: {
                             Label("Scan to join", systemImage: "qrcode.viewfinder")
                         }
+                        Button {
+                            showingJoinWithCode = true
+                        } label: {
+                            Label("Join with code", systemImage: "keyboard")
+                        }
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -156,6 +162,9 @@ struct CirclesListView: View {
                     },
                     onCancel: { showingScanner = false }
                 )
+            }
+            .sheet(isPresented: $showingJoinWithCode) {
+                JoinWithCodeView()
             }
             .alert("Not a Circle invite", isPresented: $showingScanError) {
                 Button("OK", role: .cancel) {}

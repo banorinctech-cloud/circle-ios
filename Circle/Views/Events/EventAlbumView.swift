@@ -21,7 +21,7 @@ struct EventAlbumView: View {
         self.event = event
         let eventID = event.id
         _photos = Query(
-            filter: #Predicate<EventPhoto> { $0.event?.id == eventID },
+            filter: #Predicate<EventPhoto> { $0.eventId == eventID },
             sort: \EventPhoto.addedAt,
             order: .reverse
         )

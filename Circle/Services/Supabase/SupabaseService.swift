@@ -687,6 +687,10 @@ final class SupabaseService: ObservableObject {
                 }
             }
             await pullMyEvents()
+            // Heal the stored child foreign keys (Dec 1, 2026): rows written
+            // before the eventId/circleId columns existed carry a random
+            // default until this re-derives them from the relationships.
+            backfillChildForeignKeys()
             await fetchMemberAvatars()
             await refreshLiveSubscriptions()
             if let cached = PushNotifications.shared.lastToken {
@@ -902,12 +906,20 @@ final class SupabaseService: ObservableObject {
     }
 
     /// Pulls the shared album for an event, upserting rows from other members.
+    /// Failures are logged, not swallowed: a silent `try?` here once left an
+    /// album reading 0 photos with no trace of why (Dec 1, 2026).
     func pullEventPhotos(eventId: UUID) async {
         guard syncEnabled, let container else { return }
         let ctx = container.mainContext
         let eid = eventId.uuidString
-        guard let dtos: [EventPhotoDTO] = try? await client.get(
-            "event_photos", query: ["event_id": "eq.\(eid)"]) else { return }
+        let dtos: [EventPhotoDTO]
+        do {
+            dtos = try await client.get(
+                "event_photos", query: ["event_id": "eq.\(eid)"])
+        } catch {
+            print("[SupabaseService] pullEventPhotos \(eid) failed: \(error)")
+            return
+        }
         let eiv = eventId
         guard let event = try? ctx.fetch(
             FetchDescriptor<Event>(predicate: #Predicate { $0.id == eiv })).first
@@ -920,6 +932,13 @@ final class SupabaseService: ObservableObject {
                 existing.remoteURL = dto.image_url
                 if existing.addedBy.isEmpty { existing.addedBy = dto.added_by_name }
                 if existing.addedByUserId == nil { existing.addedByUserId = dto.added_by_user_id }
+                // Heal the stored foreign key (Dec 1, 2026 migration) and
+                // re-link the row: a photo that exists locally but isn't in
+                // event.photos is exactly the "album shows 0" bug.
+                if existing.eventId != dto.event_id { existing.eventId = dto.event_id }
+                if !event.photos.contains(where: { $0.id == existing.id }) {
+                    event.photos.append(existing)
+                }
                 continue
             }
             let photo = EventPhoto(id: dto.id, addedBy: dto.added_by_name,
@@ -1006,6 +1025,12 @@ final class SupabaseService: ObservableObject {
                 existing.paidBy = dto.paid_by
                 existing.note = dto.note
                 if let paidAt = dto.paid_at { existing.paidAt = paidAt }
+                // Heal the stored foreign key (Dec 1, 2026 migration) and
+                // re-link the row to the event.
+                if existing.eventId != dto.event_id { existing.eventId = dto.event_id }
+                if !event.expenses.contains(where: { $0.id == existing.id }) {
+                    event.expenses.append(existing)
+                }
                 continue
             }
             let expense = Expense(id: dto.id, title: dto.title,
@@ -1268,6 +1293,50 @@ final class SupabaseService: ObservableObject {
 
     // MARK: - manual sync
 
+    /// Repairs the stored foreign keys added Dec 1, 2026 (eventId on
+    /// EventPhoto/ChatMessage/Expense/Attendee, circleId on EventInvite).
+    /// SwiftData's lightweight migration gives pre-existing rows a random
+    /// default, so re-derive each key from the relationship. A no-op once
+    /// healed; runs at start() and on every syncNow() convergence pass.
+    /// Without this, the new eventId-based @Query filters would read 0
+    /// rows for anything written before the migration.
+    func backfillChildForeignKeys() {
+        guard let container else { return }
+        let ctx = container.mainContext
+        var changed = false
+        if let photos = try? ctx.fetch(FetchDescriptor<EventPhoto>()) {
+            for photo in photos where photo.eventId != photo.event?.id {
+                photo.eventId = photo.event?.id ?? photo.eventId
+                changed = true
+            }
+        }
+        if let messages = try? ctx.fetch(FetchDescriptor<ChatMessage>()) {
+            for message in messages where message.eventId != message.event?.id {
+                message.eventId = message.event?.id ?? message.eventId
+                changed = true
+            }
+        }
+        if let expenses = try? ctx.fetch(FetchDescriptor<Expense>()) {
+            for expense in expenses where expense.eventId != expense.event?.id {
+                expense.eventId = expense.event?.id ?? expense.eventId
+                changed = true
+            }
+        }
+        if let attendees = try? ctx.fetch(FetchDescriptor<Attendee>()) {
+            for attendee in attendees where attendee.eventId != attendee.event?.id {
+                attendee.eventId = attendee.event?.id ?? attendee.eventId
+                changed = true
+            }
+        }
+        if let invites = try? ctx.fetch(FetchDescriptor<EventInvite>()) {
+            for invite in invites where invite.circleId != invite.circleGroup?.id {
+                invite.circleId = invite.circleGroup?.id ?? invite.circleId
+                changed = true
+            }
+        }
+        if changed { try? ctx.save() }
+    }
+
     /// Full convergence pass, also wired to pull-to-refresh: re-pulls
     /// circles, heals my membership in every local circle, re-pulls events,
     /// and rebuilds the live subscriptions from the healed membership set.
@@ -1282,6 +1351,7 @@ final class SupabaseService: ObservableObject {
             try? ctx.save()
         }
         await pullMyEvents()
+        backfillChildForeignKeys()
         await fetchMemberAvatars()
         await refreshLiveSubscriptions()
     }
@@ -1681,7 +1751,7 @@ final class SupabaseService: ObservableObject {
         let me = await auth.userId
         let eid = event.id
         let attendees = (try? ctx.fetch(
-            FetchDescriptor<Attendee>(predicate: #Predicate { $0.event?.id == eid })
+            FetchDescriptor<Attendee>(predicate: #Predicate { $0.eventId == eid })
         )) ?? []
         for attendee in attendees {
             let dto = AttendeeDTO(
@@ -1717,6 +1787,12 @@ final class SupabaseService: ObservableObject {
                 existing.guestName = dto.guest_name
                 existing.checkedInAt = dto.checked_in_at
                 existing.method = CheckInMethod(rawValue: dto.method) ?? .manual
+                // Heal the stored foreign key (Dec 1, 2026 migration) and
+                // re-link the row to the event.
+                if existing.eventId != dto.event_id { existing.eventId = dto.event_id }
+                if !event.attendees.contains(where: { $0.id == existing.id }) {
+                    event.attendees.append(existing)
+                }
                 continue
             }
             let attendee = Attendee(id: dto.id, guestName: dto.guest_name,
@@ -1824,6 +1900,19 @@ final class SupabaseService: ObservableObject {
         }
     }
 
+    /// Outcome of a join_circle attempt, so callers that need to react
+    /// (e.g. the Join-with-code sheet showing an inline error) don't have
+    /// to parse joinNotice. joinNotice is still set on every path, so
+    /// existing callers (invite links, Discover) behave exactly as before.
+    enum JoinCircleOutcome {
+        case joined(String)      // circle name
+        case requested(String)   // circle name — approval pending
+        case alreadyIn(String)   // circle name
+        case notFound
+        case invalidCode
+        case failed
+    }
+
     /// Joins a circle via invite link. The join itself goes through the
     /// join_circle RPC (SECURITY DEFINER): under strict RLS a non-member
     /// cannot read a private circle row, so the old GET-first flow failed
@@ -1831,10 +1920,11 @@ final class SupabaseService: ObservableObject {
     /// and files a join request for private circles with approval on.
     /// Once joined, the circle row is readable and the roster is pulled
     /// the same way as before.
-    func joinCircle(id: UUID, code: String? = nil) async {
+    @discardableResult
+    func joinCircle(id: UUID, code: String? = nil) async -> JoinCircleOutcome {
         guard syncEnabled, let container else {
             joinNotice = "Still connecting — reopen the invite link in a moment."
-            return
+            return .failed
         }
         let ctx = container.mainContext
         let cid = id
@@ -1844,7 +1934,7 @@ final class SupabaseService: ObservableObject {
             ).first {
                 await ensureMyMembership(in: existing)
                 joinNotice = "You're already in \(existing.name)."
-                return
+                return .alreadyIn(existing.name)
             }
             struct JoinParams: Encodable {
                 var p_circle_id: UUID
@@ -1857,13 +1947,13 @@ final class SupabaseService: ObservableObject {
             switch result.status {
             case "not_found":
                 joinNotice = "Couldn't find that circle."
-                return
+                return .notFound
             case "invalid_code":
                 joinNotice = "This invite link has expired. Ask the owner for a fresh one."
-                return
+                return .invalidCode
             case "requested":
                 joinNotice = "Request sent — the owner of \(result.circle_name ?? "this circle") will approve it soon."
-                return
+                return .requested(result.circle_name ?? "this circle")
             default: // "joined"
                 break
             }
@@ -1872,7 +1962,7 @@ final class SupabaseService: ObservableObject {
                 "circles", query: ["id": "eq.\(id.uuidString)"])
             guard let dto = circles.first else {
                 joinNotice = "Couldn't find that circle."
-                return
+                return .notFound
             }
             // Route through upsertLocalCircle so invite_policy and created_by
             // (owner) are mapped — a manual init here dropped both, leaving
@@ -1882,7 +1972,7 @@ final class SupabaseService: ObservableObject {
                 FetchDescriptor<CircleGroup>(predicate: #Predicate { $0.id == cid })
             ).first else {
                 joinNotice = "Couldn't join that circle. Check your connection and try again."
-                return
+                return .failed
             }
             let members: [CircleMemberDTO] = try await client.get(
                 "circle_members", query: ["circle_id": "eq.\(id.uuidString)"])
@@ -1895,8 +1985,63 @@ final class SupabaseService: ObservableObject {
             // backfill this circle's existing events right away.
             await pullMyEvents()
             await fetchMemberAvatars()
+            return .joined(dto.name)
         } catch {
             joinNotice = "Couldn't join that circle. Check your connection and try again."
+            return .failed
+        }
+    }
+
+    /// Outcome of a Join-with-code attempt, for the sheet's inline errors.
+    enum JoinByCodeResult {
+        case joined(String)
+        case requested(String)
+        case alreadyIn(String)
+        case notFound
+        case invalidCode
+        /// The lookup_circle_by_code RPC doesn't exist yet — Kanayo must run
+        /// the 20261201 migration in the Supabase SQL editor first.
+        case notAvailable
+        case failed
+    }
+
+    /// Joins a circle by its invite code (typed/pasted, e.g. shared over
+    /// text or a phone call). The code doesn't encode the circle id, so this
+    /// first resolves code → circle id through the lookup_circle_by_code RPC
+    /// (SECURITY DEFINER — a non-member can't read private circle rows under
+    /// RLS), then joins through join_circle, which re-checks the code. The
+    /// N11 enforcement is untouched: the client never joins without the
+    /// server code check. Codes are normalized (trimmed, uppercased) — codes
+    /// are generated uppercase and join_circle compares exactly.
+    func joinCircleByCode(_ code: String) async -> JoinByCodeResult {
+        let normalized = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !normalized.isEmpty else { return .notFound }
+        guard syncEnabled else { return .failed }
+        struct LookupParams: Encodable { var p_code: String }
+        struct LookupResult: Decodable {
+            var status: String
+            var circle_id: UUID?
+            var circle_name: String?
+        }
+        let lookup: LookupResult
+        do {
+            lookup = try await client.rpc("lookup_circle_by_code", LookupParams(p_code: normalized))
+        } catch let error as SupabaseError {
+            // PostgREST 404 = the function doesn't exist: the migration
+            // hasn't been run yet. Surface it distinctly from a network error.
+            if case .http(let status, _) = error, status == 404 { return .notAvailable }
+            return .failed
+        } catch {
+            return .failed
+        }
+        guard lookup.status == "found", let id = lookup.circle_id else { return .notFound }
+        switch await joinCircle(id: id, code: normalized) {
+        case .joined(let name): return .joined(name)
+        case .requested(let name): return .requested(name)
+        case .alreadyIn(let name): return .alreadyIn(name)
+        case .notFound: return .notFound
+        case .invalidCode: return .invalidCode
+        case .failed: return .failed
         }
     }
 
@@ -2363,7 +2508,12 @@ final class SupabaseService: ObservableObject {
     private func upsertChatMessage(_ dto: ChatMessageDTO, eventId: UUID, myId: UUID?, in ctx: ModelContext) {
         let id = dto.id
         if let existing = try? ctx.fetch(FetchDescriptor<ChatMessage>(predicate: #Predicate { $0.id == id })),
-           !existing.isEmpty { return }  // already have it (e.g. our own echo)
+           let first = existing.first {
+            // Already have it (e.g. our own echo) — heal the stored
+            // foreign key (Dec 1, 2026 migration).
+            if first.eventId != eventId { first.eventId = eventId }
+            return
+        }
         let eid = eventId
         guard let event = try? ctx.fetch(FetchDescriptor<Event>(predicate: #Predicate { $0.id == eid })).first
         else { return }

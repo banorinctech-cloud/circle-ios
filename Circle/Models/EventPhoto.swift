@@ -16,6 +16,14 @@ final class EventPhoto {
     /// photo even when they can't manage the event.
     var addedByUserId: UUID?
     var event: Event?
+    /// Stored copy of event?.id. The album's @Query used to filter on the
+    /// relationship (`$0.event?.id == eventID`), a block predicate SwiftData
+    /// cannot translate to SQL — it fetched the whole table and scanned it
+    /// in memory on the main thread, which tripped the iOS scene-update
+    /// watchdog (0x8BADF00D) on older iPads (Dec 1, 2026). Equality on this
+    /// plain attribute translates to SQL. Rows written before this column
+    /// existed are repaired by backfillChildForeignKeys() in start().
+    var eventId: UUID = UUID()
 
     init(
         id: UUID = UUID(),
@@ -35,5 +43,6 @@ final class EventPhoto {
         self.addedAt = addedAt
         self.remoteURL = remoteURL
         self.event = event
+        self.eventId = event?.id ?? UUID()
     }
 }

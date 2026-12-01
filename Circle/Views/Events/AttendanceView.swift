@@ -13,7 +13,7 @@ struct AttendanceView: View {
         self.viewModel = viewModel
         let eventID = event.id
         _attendees = Query(
-            filter: #Predicate<Attendee> { $0.event?.id == eventID },
+            filter: #Predicate<Attendee> { $0.eventId == eventID },
             sort: \Attendee.checkedInAt,
             order: .forward
         )

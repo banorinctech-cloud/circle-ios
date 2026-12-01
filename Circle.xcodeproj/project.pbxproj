@@ -37,6 +37,7 @@
 		432DC1CD40EEBF7956C87DAA /* CircleDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A880F8BF7A6D39AF61DCEE20 /* CircleDetailView.swift */; };
 		112FD75DB46707CAAFA57B0D /* CircleFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5A7E528F91B4155BF4E0E16 /* CircleFormView.swift */; };
 		EF71E30309C06F4BCD50E900 /* CirclesListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35DFAB567EAF9AA01333D44F /* CirclesListView.swift */; };
+		10A7A71C0EC4425206FE9087 /* JoinWithCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9549CD4B9AA4BD3E7564439 /* JoinWithCodeView.swift */; };
 		AF10920C4F4B1EA11AC95ED7 /* MemberDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69F1155DC81F472307CAD91E /* MemberDetailView.swift */; };
 		72E89BDE61812C660DCDF35C /* AdmissionQRView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575FC891B340F7B455C26A55 /* AdmissionQRView.swift */; };
 		D2EB6511EAC29589B9AF52F8 /* AttendanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C6C5B07B1EA5BE74C787F5E /* AttendanceView.swift */; };
@@ -90,6 +91,7 @@
 		A880F8BF7A6D39AF61DCEE20 /* CircleDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleDetailView.swift"; sourceTree = "<group>"; };
 		A5A7E528F91B4155BF4E0E16 /* CircleFormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CircleFormView.swift"; sourceTree = "<group>"; };
 		35DFAB567EAF9AA01333D44F /* CirclesListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CirclesListView.swift"; sourceTree = "<group>"; };
+		E9549CD4B9AA4BD3E7564439 /* JoinWithCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "JoinWithCodeView.swift"; sourceTree = "<group>"; };
 		69F1155DC81F472307CAD91E /* MemberDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MemberDetailView.swift"; sourceTree = "<group>"; };
 		575FC891B340F7B455C26A55 /* AdmissionQRView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AdmissionQRView.swift"; sourceTree = "<group>"; };
 		4C6C5B07B1EA5BE74C787F5E /* AttendanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AttendanceView.swift"; sourceTree = "<group>"; };
@@ -245,6 +247,7 @@
 				A880F8BF7A6D39AF61DCEE20 /* CircleDetailView.swift */,
 				A5A7E528F91B4155BF4E0E16 /* CircleFormView.swift */,
 				35DFAB567EAF9AA01333D44F /* CirclesListView.swift */,
+				E9549CD4B9AA4BD3E7564439 /* JoinWithCodeView.swift */,
 				69F1155DC81F472307CAD91E /* MemberDetailView.swift */,
 			);
 			path = "Circles";
@@ -405,6 +408,7 @@
 				432DC1CD40EEBF7956C87DAA /* CircleDetailView.swift in Sources */,
 				112FD75DB46707CAAFA57B0D /* CircleFormView.swift in Sources */,
 				EF71E30309C06F4BCD50E900 /* CirclesListView.swift in Sources */,
+				10A7A71C0EC4425206FE9087 /* JoinWithCodeView.swift in Sources */,
 				AF10920C4F4B1EA11AC95ED7 /* MemberDetailView.swift in Sources */,
 				72E89BDE61812C660DCDF35C /* AdmissionQRView.swift in Sources */,
 				D2EB6511EAC29589B9AF52F8 /* AttendanceView.swift in Sources */,

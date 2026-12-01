@@ -21,7 +21,7 @@ struct CircleDetailView: View {
         self.circle = circle
         let circleID = circle.id
         _invites = Query(
-            filter: #Predicate<EventInvite> { $0.circleGroup?.id == circleID },
+            filter: #Predicate<EventInvite> { $0.circleId == circleID },
             sort: \EventInvite.invitedAt,
             order: .reverse
         )

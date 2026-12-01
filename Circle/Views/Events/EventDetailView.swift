@@ -184,6 +184,11 @@ struct EventDetailView: View {
             locationService.requestPermission()
             locationService.startMonitoring(event: event)
             Task { await supabase.pullAttendees(eventId: event.id) }
+            // The "Shared album (N)" count reads event.photos, which is only
+            // populated by pullEventPhotos. Pull here so the count is fresh
+            // when the detail lands — before, it only filled in after the
+            // album itself had been opened once (Dec 1, 2026: showed 0).
+            Task { await supabase.pullEventPhotos(eventId: event.id) }
         }
         .onDisappear {
             locationService.stopMonitoring(event: event)
