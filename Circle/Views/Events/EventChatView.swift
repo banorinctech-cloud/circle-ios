@@ -10,6 +10,20 @@ struct EventChatView: View {
     @AppStorage("circle.displayName") private var displayName = "You"
     @State private var draft = ""
     @State private var failedSends: Set<UUID> = []
+    @State private var reportingMessage: ChatMessage?
+    @State private var blockingMessage: ChatMessage?
+    @State private var blockError: String?
+
+    /// Messages I can actually see: hidden when I reported the message
+    /// or blocked its sender (Apple Guideline 1.2). The @Query still
+    /// fetches everything — filtering here keeps the block working even
+    /// for content that arrived before the block.
+    private var visibleMessages: [ChatMessage] {
+        messages.filter { message in
+            !supabase.isContentHidden(message.id)
+                && !supabase.isUserBlocked(message.senderUserId)
+        }
+    }
 
     init(event: Event) {
         self.event = event
@@ -26,26 +40,39 @@ struct EventChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 10) {
-                        if messages.isEmpty {
+                        if visibleMessages.isEmpty {
                             EmptyStateView(
                                 systemImage: "bubble.left.and.bubble.right",
                                 title: "No messages yet",
                                 subtitle: "Say hi to everyone coming."
                             )
                         } else {
-                            ForEach(messages) { message in
+                            ForEach(visibleMessages) { message in
                                 MessageBubble(message: message,
                                               failed: failedSends.contains(message.id)) {
                                     retry(message)
                                 }
                                 .id(message.id)
+                                .contextMenu {
+                                    if !message.isMe {
+                                        Button("Report Message") {
+                                            reportingMessage = message
+                                        }
+                                        if message.senderUserId != nil {
+                                            Button("Block \(message.senderName)",
+                                                   role: .destructive) {
+                                                blockingMessage = message
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                     .padding()
                 }
-                .onChange(of: messages.count) { _, _ in
-                    if let last = messages.last {
+                .onChange(of: visibleMessages.count) { _, _ in
+                    if let last = visibleMessages.last {
                         withAnimation {
                             proxy.scrollTo(last.id, anchor: .bottom)
                         }
@@ -72,6 +99,30 @@ struct EventChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await supabase.openChat(eventId: event.id) }
         .onDisappear { Task { await supabase.closeChat() } }
+        .sheet(item: $reportingMessage) { message in
+            ReportContentSheet(title: "Report Message") { reason in
+                await supabase.reportContent(type: .chatMessage,
+                                             contentId: message.id, reason: reason)
+            }
+        }
+        .alert("Block \(blockingMessage?.senderName ?? "this user")?",
+               isPresented: Binding(
+                   get: { blockingMessage != nil },
+                   set: { if !$0 { blockingMessage = nil } }
+               ),
+               presenting: blockingMessage) { message in
+            Button("Block", role: .destructive) {
+                Task { await block(message) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You won't see their messages or photos. You can unblock them in Profile > Blocked Users.")
+        }
+        .alert("Couldn't block user", isPresented: .constant(blockError != nil)) {
+            Button("OK") { blockError = nil }
+        } message: {
+            Text(blockError ?? "")
+        }
     }
 
     private func send() {
@@ -100,6 +151,13 @@ struct EventChatView: View {
                                               body: message.body, senderName: message.senderName) {
                 failedSends.insert(message.id)
             }
+        }
+    }
+
+    private func block(_ message: ChatMessage) async {
+        guard let senderId = message.senderUserId else { return }
+        if await !supabase.blockUser(senderId, displayName: message.senderName) {
+            blockError = "Couldn't block \(message.senderName). Check your connection and try again."
         }
     }
 }

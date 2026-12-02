@@ -5,6 +5,10 @@ import SwiftData
 final class ChatMessage {
     @Attribute(.unique) var id: UUID
     var senderName: String
+    /// Server-side author (chat_messages.user_id). Nil for legacy local rows
+    /// written before this column existed — healed by upsertChatMessage.
+    /// Drives content blocking: a message from a blocked user is hidden.
+    var senderUserId: UUID?
     var body: String
     var isMe: Bool
     var sentAt: Date
@@ -17,6 +21,7 @@ final class ChatMessage {
     init(
         id: UUID = UUID(),
         senderName: String,
+        senderUserId: UUID? = nil,
         body: String,
         isMe: Bool = false,
         sentAt: Date = Date(),
@@ -24,6 +29,7 @@ final class ChatMessage {
     ) {
         self.id = id
         self.senderName = senderName
+        self.senderUserId = senderUserId
         self.body = body
         self.isMe = isMe
         self.sentAt = sentAt

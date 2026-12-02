@@ -38,6 +38,44 @@ struct ProfileDTO: Codable {
     var avatar_url: String? = nil
 }
 
+/// Content report (content_reports). One row per flag; the reporter reads
+/// back only their own reports. See Moderation below.
+struct ContentReportDTO: Codable {
+    var id: UUID
+    var reporter_id: UUID
+    var content_type: String
+    var content_id: UUID
+    var reason: String
+    var created_at: Date
+
+    init(id: UUID = UUID(), reporter_id: UUID, content_type: String,
+         content_id: UUID, reason: String, created_at: Date = Date()) {
+        self.id = id; self.reporter_id = reporter_id
+        self.content_type = content_type; self.content_id = content_id
+        self.reason = reason; self.created_at = created_at
+    }
+}
+
+/// User block (user_blocks). One row per (blocker, blocked) pair; the
+/// blocker reads back only their own blocks. See Moderation below.
+struct UserBlockDTO: Codable {
+    var id: UUID
+    var blocker_id: UUID
+    var blocked_id: UUID
+    var created_at: Date
+
+    init(id: UUID = UUID(), blocker_id: UUID, blocked_id: UUID,
+         created_at: Date = Date()) {
+        self.id = id; self.blocker_id = blocker_id
+        self.blocked_id = blocked_id; self.created_at = created_at
+    }
+}
+
+enum ModerationContentType: String {
+    case chatMessage = "chat_message"
+    case eventPhoto = "event_photo"
+}
+
 struct EventPhotoDTO: Codable {
     var id: UUID
     var event_id: UUID
@@ -563,6 +601,16 @@ final class SupabaseService: ObservableObject {
     /// The local user's auth id. Views use it for role gates that mirror
     /// the server (can_manage_event, photo ownership); nil until start().
     @Published var myUserId: UUID?
+    /// User ids I have blocked (user_blocks). Chat messages and photos
+    /// from these users are hidden from my view (Apple Guideline 1.2).
+    /// Views filter on this; it is refreshed at startup and after a
+    /// block/unblock. See the Moderation section below.
+    @Published var blockedUserIds: Set<UUID> = []
+    /// Display names for blocked users, for Profile > Blocked Users.
+    @Published var blockedUserNames: [UUID: String] = [:]
+    /// Content ids I have reported (content_reports). Reported content is
+    /// hidden from my view. Populated at startup from my own reports.
+    @Published var hiddenContentIds: Set<UUID> = []
     private var myDisplayName = "You"
 
     init() {
@@ -668,6 +716,9 @@ final class SupabaseService: ObservableObject {
             syncEnabled = true
             await realtime.connect()
             await realtime.updateToken()
+            // Moderation lists (my blocks + my reports) before any content
+            // pull, so blocked/reported items are hidden from the first render.
+            await refreshModerationLists()
             await pullMyCircles()
             // Heal memberships BEFORE pulling events: the event pull is
             // membership-based, so orphaned circles must be repaired first.
@@ -1441,6 +1492,111 @@ final class SupabaseService: ObservableObject {
             await realtime.unsubscribe(sub)
             chatSubscription = nil
         }
+    }
+
+    // MARK: - Moderation (Apple Guideline 1.2 / 2.1.0)
+    //
+    // Circle has user-generated content (event chat messages, shared-album
+    // photos). Apple requires a way to flag objectionable content and to
+    // block an abusive user. The server side is the two tables added by
+    // 20261202_content_reports_and_blocks.sql:
+    //   content_reports — flag a message or photo (recorded server-side,
+    //                     hidden from the reporter immediately)
+    //   user_blocks     — hide another user's messages and photos from my view
+    // Blocking is one-way and hides content; nothing is deleted server-side.
+    // The @Published sets (blockedUserIds, hiddenContentIds, blockedUserNames)
+    // are declared with the other @Published state above; views filter on them.
+
+    /// Flags a chat message or event photo. On success the content is
+    /// hidden from the reporter immediately. Returns false when offline
+    /// or the server rejects the write — the caller shows the error and
+    /// leaves the content visible.
+    func reportContent(type: ModerationContentType, contentId: UUID,
+                       reason: String) async -> Bool {
+        guard syncEnabled, let reporter = await auth.userId else { return false }
+        let dto = ContentReportDTO(reporter_id: reporter,
+                                   content_type: type.rawValue,
+                                   content_id: contentId, reason: reason)
+        do {
+            let _: ContentReportDTO = try await client.insert("content_reports", dto)
+            hiddenContentIds.insert(contentId)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Blocks a user: their chat messages and album photos disappear from
+    /// my view. Idempotent — blocking someone already blocked is a no-op
+    /// success. Returns false when offline or the server rejects the write.
+    func blockUser(_ userId: UUID, displayName: String) async -> Bool {
+        guard syncEnabled, let blocker = await auth.userId else { return false }
+        guard blocker != userId else { return false }
+        if blockedUserIds.contains(userId) { return true }
+        let dto = UserBlockDTO(blocker_id: blocker, blocked_id: userId)
+        do {
+            let _: UserBlockDTO = try await client.insert("user_blocks", dto)
+            blockedUserIds.insert(userId)
+            blockedUserNames[userId] = displayName
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Unblocks a user: their content becomes visible again. Returns false
+    /// when offline or the server rejects the delete.
+    func unblockUser(_ userId: UUID) async -> Bool {
+        guard syncEnabled, let blocker = await auth.userId else { return false }
+        do {
+            try await client.delete("user_blocks", matching: [
+                "blocker_id": "eq.\(blocker.uuidString)",
+                "blocked_id": "eq.\(userId.uuidString)",
+            ])
+            blockedUserIds.remove(userId)
+            blockedUserNames.removeValue(forKey: userId)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Loads my blocks and my reports into the @Published sets, so content
+    /// from blocked users and content I reported stays hidden across
+    /// launches. Called from start(); failures are silent — the app still
+    /// works, and the lists refresh on the next launch.
+    func refreshModerationLists() async {
+        guard syncEnabled, let me = await auth.userId else { return }
+        if let blocks: [UserBlockDTO] = try? await client.get(
+            "user_blocks", query: ["blocker_id": "eq.\(me.uuidString)"]) {
+            blockedUserIds = Set(blocks.map { $0.blocked_id })
+            // Names for Profile > Blocked Users. The blocks table stores
+            // ids only; display names come from profiles.
+            let ids = blocks.map { $0.blocked_id }
+            if !ids.isEmpty {
+                let filter = "in.(\(ids.map { $0.uuidString }.joined(separator: ",")))"
+                if let profiles: [ProfileDTO] = try? await client.get(
+                    "profiles", query: ["id": filter]) {
+                    blockedUserNames = Dictionary(
+                        uniqueKeysWithValues: profiles.map { ($0.id, $0.display_name) })
+                }
+            }
+        }
+        if let reports: [ContentReportDTO] = try? await client.get(
+            "content_reports", query: ["reporter_id": "eq.\(me.uuidString)"]) {
+            hiddenContentIds = Set(reports.map { $0.content_id })
+        }
+    }
+
+    /// True when this content should not be shown to me (I reported it).
+    func isContentHidden(_ contentId: UUID) -> Bool {
+        hiddenContentIds.contains(contentId)
+    }
+
+    /// True when this user's content should not be shown to me (I blocked them).
+    func isUserBlocked(_ userId: UUID?) -> Bool {
+        guard let userId else { return false }
+        return blockedUserIds.contains(userId)
     }
 
     // MARK: - circles
@@ -2512,12 +2668,16 @@ final class SupabaseService: ObservableObject {
             // Already have it (e.g. our own echo) — heal the stored
             // foreign key (Dec 1, 2026 migration).
             if first.eventId != eventId { first.eventId = eventId }
+            // Heal the author id for rows written before senderUserId
+            // existed (Dec 2, 2026) — blocking needs the author.
+            if first.senderUserId == nil { first.senderUserId = dto.user_id }
             return
         }
         let eid = eventId
         guard let event = try? ctx.fetch(FetchDescriptor<Event>(predicate: #Predicate { $0.id == eid })).first
         else { return }
-        let message = ChatMessage(id: dto.id, senderName: dto.sender_name, body: dto.body,
+        let message = ChatMessage(id: dto.id, senderName: dto.sender_name, senderUserId: dto.user_id,
+                                  body: dto.body,
                                   isMe: dto.user_id == myId, sentAt: dto.sent_at, event: event)
         ctx.insert(message)
         event.messages.append(message)

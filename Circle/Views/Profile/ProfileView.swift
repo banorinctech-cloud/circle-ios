@@ -27,6 +27,7 @@ struct ProfileView: View {
     @State private var confirmingDelete = false
     @State private var deletingAccount = false
     @State private var deleteError: String?
+    @State private var unblockError: String?
 
     private var myCircles: [CircleGroup] {
         circles.filter { $0.members.contains(where: \.isMe) }
@@ -190,6 +191,41 @@ struct ProfileView: View {
                         Text(deleteError)
                             .font(.caption)
                             .foregroundStyle(.red)
+                    }
+                }
+
+                // Blocked users (Apple Guideline 1.2): people I blocked from
+                // a chat message or album photo. Unblocking here makes their
+                // messages and photos visible again. Shown only when the
+                // list is non-empty so Profile stays clean otherwise.
+                if !supabase.blockedUserIds.isEmpty {
+                    Section("Blocked Users") {
+                        ForEach(Array(supabase.blockedUserIds).sorted { a, b in
+                            let nameA = supabase.blockedUserNames[a] ?? ""
+                            let nameB = supabase.blockedUserNames[b] ?? ""
+                            return nameA.localizedCompare(nameB) == .orderedAscending
+                        }, id: \.self) { userId in
+                            HStack {
+                                Text(supabase.blockedUserNames[userId] ?? "Unknown user")
+                                Spacer()
+                                Button("Unblock") {
+                                    Task {
+                                        if await supabase.unblockUser(userId) {
+                                            unblockError = nil
+                                        } else {
+                                            unblockError = "Couldn't unblock. Check your connection and try again."
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let unblockError {
+                        Section {
+                            Text(unblockError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
                     }
                 }
 

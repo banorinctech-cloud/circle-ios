@@ -55,6 +55,7 @@
 		15985A23DD58CE466FE469D2 /* AvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0ACFC12B537D9E1F8250B38 /* AvatarView.swift */; };
 		055F92AB7A662F80AE1E40CE /* Color+Hex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ED6F05439C1CF325495B74E /* Color+Hex.swift */; };
 		F9863889041C51B9474E3240 /* EmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A537D97E89ED7C5B8993FF19 /* EmptyStateView.swift */; };
+		5F6921F6FE7D34A1A0410080 /* ReportContentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D739AB903F32022DC8E5306 /* ReportContentSheet.swift */; };
 		B580903BF733D34F035FBD1F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 49FBFBD7B7348C4C910F8576 /* Assets.xcassets */; };
 		B127121F137C68F5DED62E4B /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CB3581375B1E4321FC17438D /* Preview Assets.xcassets */; };
 /* End PBXBuildFile section */
@@ -109,6 +110,7 @@
 		E0ACFC12B537D9E1F8250B38 /* AvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AvatarView.swift"; sourceTree = "<group>"; };
 		3ED6F05439C1CF325495B74E /* Color+Hex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Hex.swift"; sourceTree = "<group>"; };
 		A537D97E89ED7C5B8993FF19 /* EmptyStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EmptyStateView.swift"; sourceTree = "<group>"; };
+		4D739AB903F32022DC8E5306 /* ReportContentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReportContentSheet.swift"; sourceTree = "<group>"; };
 		49FBFBD7B7348C4C910F8576 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		CB3581375B1E4321FC17438D /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		04AEEDC411F7E35CF3342449 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -300,6 +302,7 @@
 				E0ACFC12B537D9E1F8250B38 /* AvatarView.swift */,
 				3ED6F05439C1CF325495B74E /* Color+Hex.swift */,
 				A537D97E89ED7C5B8993FF19 /* EmptyStateView.swift */,
+				4D739AB903F32022DC8E5306 /* ReportContentSheet.swift */,
 			);
 			path = "Shared";
 			sourceTree = "<group>";
@@ -426,6 +429,7 @@
 				15985A23DD58CE466FE469D2 /* AvatarView.swift in Sources */,
 				055F92AB7A662F80AE1E40CE /* Color+Hex.swift in Sources */,
 				F9863889041C51B9474E3240 /* EmptyStateView.swift in Sources */,
+				5F6921F6FE7D34A1A0410080 /* ReportContentSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

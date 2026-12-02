@@ -17,6 +17,16 @@ struct EventAlbumView: View {
 
     private let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
 
+    /// Photos I can actually see: hidden when I reported the photo or
+    /// blocked its uploader (Apple Guideline 1.2). Same reasoning as
+    /// EventChatView.visibleMessages.
+    private var visiblePhotos: [EventPhoto] {
+        photos.filter { photo in
+            !supabase.isContentHidden(photo.id)
+                && !supabase.isUserBlocked(photo.addedByUserId)
+        }
+    }
+
     init(event: Event) {
         self.event = event
         let eventID = event.id
@@ -29,7 +39,7 @@ struct EventAlbumView: View {
 
     var body: some View {
         Group {
-            if photos.isEmpty {
+            if visiblePhotos.isEmpty {
                 EmptyStateView(
                     systemImage: "photo.on.rectangle",
                     title: "No photos yet",
@@ -38,7 +48,7 @@ struct EventAlbumView: View {
             } else {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 6) {
-                        ForEach(photos) { photo in
+                        ForEach(visiblePhotos) { photo in
                             Button {
                                 selectedPhoto = photo
                             } label: {
@@ -154,6 +164,15 @@ private struct PhotoDetailView: View {
     let photo: EventPhoto
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var supabase: SupabaseService
+    @State private var showingReport = false
+    @State private var confirmingBlock = false
+    @State private var blockError: String?
+
+    /// True when the uploader is someone I can block (known user, not me).
+    private var canBlockUploader: Bool {
+        guard let uploader = photo.addedByUserId else { return false }
+        return uploader != supabase.myUserId
+    }
 
     var body: some View {
         NavigationStack {
@@ -196,7 +215,47 @@ private struct PhotoDetailView: View {
                         }
                     }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Report Photo") {
+                            showingReport = true
+                        }
+                        if canBlockUploader {
+                            Button("Block \(photo.addedBy)", role: .destructive) {
+                                confirmingBlock = true
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
             }
+            .sheet(isPresented: $showingReport) {
+                ReportContentSheet(title: "Report Photo") { reason in
+                    await supabase.reportContent(type: .eventPhoto,
+                                                 contentId: photo.id, reason: reason)
+                }
+            }
+            .alert("Block \(photo.addedBy)?", isPresented: $confirmingBlock) {
+                Button("Block", role: .destructive) {
+                    Task { await blockUploader() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("You won't see their messages or photos. You can unblock them in Profile > Blocked Users.")
+            }
+            .alert("Couldn't block user", isPresented: .constant(blockError != nil)) {
+                Button("OK") { blockError = nil }
+            } message: {
+                Text(blockError ?? "")
+            }
+        }
+    }
+
+    private func blockUploader() async {
+        guard let uploader = photo.addedByUserId else { return }
+        if await !supabase.blockUser(uploader, displayName: photo.addedBy) {
+            blockError = "Couldn't block \(photo.addedBy). Check your connection and try again."
         }
     }
 }
