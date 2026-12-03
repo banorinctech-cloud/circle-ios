@@ -1423,6 +1423,14 @@ final class SupabaseService: ObservableObject {
             predicate: #Predicate { $0.isMe }))) ?? []
         for m in mine { m.name = newName }
         try? ctx.save()
+        // Keep the who-sent-what trail intact on this phone, even offline:
+        // a rename rewrites the sender name on the author's own messages.
+        // Otherwise old messages keep the old name and new ones get the
+        // new name, and one person's messages look like two people.
+        let myMessages = (try? ctx.fetch(FetchDescriptor<ChatMessage>(
+            predicate: #Predicate { $0.isMe }))) ?? []
+        for m in myMessages { m.senderName = newName }
+        try? ctx.save()
         guard syncEnabled, let me = await auth.userId else { return true }
         // Preserve the existing avatar: a blind upsert would null it out.
         let existing: [ProfileDTO] = (try? await client.get(
@@ -1441,6 +1449,12 @@ final class SupabaseService: ObservableObject {
                                       added_by_name: m.addedByName)
             let _: CircleMemberDTO? = try? await client.upsert("circle_members", dto)
         }
+        // Same rename on the server, so other members' phones see one
+        // consistent name on the author's old messages too.
+        struct SenderNamePatch: Encodable { var sender_name: String }
+        let _: [ChatMessageDTO]? = try? await client.update(
+            "chat_messages", SenderNamePatch(sender_name: newName),
+            matching: ["user_id": "eq.\(me.uuidString)"])
         return true
     }
 
