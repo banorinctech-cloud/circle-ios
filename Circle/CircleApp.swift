@@ -52,6 +52,8 @@ struct CircleApp: App {
     @StateObject private var supabase: SupabaseService =
         MainActor.assumeIsolated { SupabaseService.shared }
     @AppStorage("circle.displayName") private var displayName = ""
+    /// Launch splash; the real UI loads underneath it from the first frame.
+    @State private var showSplash = true
 
     /// True until the user has set a real name: fresh installs, plus the
     /// legacy "You" default from before name onboarding existed.
@@ -75,6 +77,17 @@ struct CircleApp: App {
                             PushNotifications.shared.requestAuthorization()
                         }
                 }
+            }
+            .overlay {
+                if showSplash {
+                    SplashView()
+                        .transition(.opacity)
+                        .zIndex(1)
+                }
+            }
+            .task {
+                try? await Task.sleep(for: .seconds(1.8))
+                withAnimation(.easeOut(duration: 0.4)) { showSplash = false }
             }
             .onOpenURL { url in
                 // Works during onboarding too: the invite is held and
